@@ -70,6 +70,13 @@ func (n *Notifier) check(e *detector.Event, elapsed time.Duration) {
 	title := "NetScan: significant outage"
 	body := fmt.Sprintf("Your internet has been down for %s (since %s).", Round(elapsed), since)
 	n.logger.Warn("significant outage", "event_id", e.ID, "elapsed", elapsed.Round(time.Second).String(), "classification", e.Classification)
+	n.deliver(title, body)
+}
+
+func (n *Notifier) deliver(title, body string) {
+	if !n.enabled.Load() || n.send == nil {
+		return
+	}
 	if err := n.send(title, body); err != nil {
 		n.logger.Debug("desktop notification not shown", "error", err)
 	}

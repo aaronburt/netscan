@@ -19,6 +19,7 @@ type Check struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail,omitempty"`
+	Live   bool   `json:"-"`
 }
 
 type Report struct {
@@ -30,6 +31,15 @@ type Report struct {
 }
 
 func (r Report) Healthy() bool { return r.Status == StatusOK }
+
+func (r Report) Alive() bool {
+	for _, c := range r.Checks {
+		if c.Live && !c.OK {
+			return false
+		}
+	}
+	return true
+}
 
 type Options struct {
 	Version     string
@@ -112,7 +122,7 @@ func (m *Monitor) Evaluate(ctx context.Context) Report {
 }
 
 func (m *Monitor) probeCheck(now, started time.Time) Check {
-	c := Check{Name: "probes", OK: true}
+	c := Check{Name: "probes", OK: true, Live: true}
 	if m.opts.Paused != nil && m.opts.Paused() {
 		c.Detail = "paused"
 		return c
@@ -138,7 +148,7 @@ func (m *Monitor) probeCheck(now, started time.Time) Check {
 }
 
 func (m *Monitor) dbCheck(ctx context.Context) Check {
-	c := Check{Name: "database", OK: true}
+	c := Check{Name: "database", OK: true, Live: true}
 	if m.opts.PingDB == nil {
 		return c
 	}

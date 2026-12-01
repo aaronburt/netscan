@@ -89,8 +89,10 @@ type UpdateConfig struct {
 }
 
 type NotifyConfig struct {
-	Enabled    bool `json:"enabled"`
-	MinOutageS int  `json:"min_outage_s"`
+	Enabled      bool `json:"enabled"`
+	MinOutageS   int  `json:"min_outage_s"`
+	HealthAlerts bool `json:"health_alerts"`
+	HealthAfterS int  `json:"health_after_s"`
 }
 
 type Config struct {
@@ -139,7 +141,7 @@ func DefaultConfig() Config {
 			MinFreeDiskMB:   1024,
 		},
 		PostResumeGraceS: 20,
-		Notify:           NotifyConfig{Enabled: true, MinOutageS: 300},
+		Notify:           NotifyConfig{Enabled: true, MinOutageS: 300, HealthAlerts: true, HealthAfterS: 300},
 		ActiveProfile:    ProfileStandard,
 		Update: UpdateConfig{
 			CheckOnStartup: true,
@@ -218,6 +220,9 @@ func (c *Config) ValidateAndApplyMinimums() {
 	}
 	if c.PostResumeGraceS < 5 {
 		c.PostResumeGraceS = d.PostResumeGraceS
+	}
+	if c.Notify.HealthAfterS < 60 {
+		c.Notify.HealthAfterS = d.Notify.HealthAfterS
 	}
 	if c.Notify.MinOutageS < 30 {
 		c.Notify.MinOutageS = d.Notify.MinOutageS

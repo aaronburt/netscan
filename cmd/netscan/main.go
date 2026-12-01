@@ -262,6 +262,10 @@ func main() {
 			var one int
 			return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
 		},
+		Extra: []func() health.Check{
+			health.DiskCheck(filepath.Dir(dbPath), uint64(cfg.Retention.MinFreeDiskMB)<<20, platform.FreeDiskBytes),
+			health.DBSizeCheck(dbPath, int64(cfg.Retention.MaxDBMB)<<20),
+		},
 	})
 
 	startedAt := time.Now().UTC()
@@ -466,6 +470,10 @@ func main() {
 	if watchdog > 0 && watchdog/3 < healthEvery {
 		healthEvery = watchdog / 3
 	}
+	var healthAlerts *notify.HealthAlerts
+	if cfg.Notify.HealthAlerts {
+		healthAlerts = notify.NewHealthAlerts(notifier, time.Duration(cfg.Notify.HealthAfterS)*time.Second)
+	}
 	supervisor.Run("health", func(ctx context.Context) error {
 		wasHealthy := true
 		return healthMon.Run(ctx, healthEvery, func(r health.Report) {
@@ -484,7 +492,10 @@ func main() {
 				}
 				wasHealthy = healthy
 			}
-			if healthy && watchdog > 0 {
+			if healthAlerts != nil {
+				healthAlerts.Observe(r, time.Now())
+			}
+			if r.Alive() && watchdog > 0 {
 				_, _ = health.SdNotify("WATCHDOG=1")
 			}
 		})
