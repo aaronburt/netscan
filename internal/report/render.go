@@ -164,6 +164,26 @@ func (r *Report) GapText() string {
 	return fmtDur(ms)
 }
 
+func (r *Report) CoverageText() string {
+	return fmt.Sprintf("%.1f", r.Coverage.Pct())
+}
+
+func (r *Report) CoverageLate() bool {
+	return r.Coverage.Have && r.Coverage.FromMS > r.From.UnixMilli()+3_600_000
+}
+
+func (r *Report) CoverageFromText() string {
+	return time.UnixMilli(r.Coverage.FromMS).In(r.Loc).Format("Mon 2 Jan 15:04")
+}
+
+func (r *Report) UncoveredText() string {
+	gap := r.Coverage.ToMS - r.Coverage.FromMS - r.Coverage.CoveredMS
+	if gap < 60_000 {
+		return "under a minute"
+	}
+	return fmtDur(gap / 60_000 * 60_000)
+}
+
 // LatStepText says how finely the round-trip chart is cut.
 func (r *Report) LatStepText() string {
 	switch d := time.Duration(r.LatStepMS) * time.Millisecond; {
