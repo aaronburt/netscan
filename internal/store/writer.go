@@ -461,6 +461,9 @@ func (w *StoreWriter) writeSampleTx(tx *sql.Tx, s probe.ProbeResult, stmts map[s
 }
 
 func (w *StoreWriter) accumulateRollup(s probe.ProbeResult) {
+	if s.Flags&(probe.FlagSkipped|probe.FlagConfirm) != 0 {
+		return
+	}
 	bucketMS := (s.SendTimeUTC / 60000) * 60000
 	key := rollupBucketKey{
 		bucketMS: bucketMS,

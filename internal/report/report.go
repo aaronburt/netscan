@@ -1,8 +1,8 @@
 // Package report builds the connection stability report: one self-contained
 // HTML document of A4 sheets, with inline SVG charts and print styles, that a
 // browser saves as a PDF. It reads what NetScan has recorded and states only
-// that. Where the database holds no figure, as with coverage, the report says
-// "Not recorded" rather than printing a number.
+// that. Where the database holds no figure, the report says "Not recorded"
+// rather than printing a number.
 package report
 
 import (
@@ -64,6 +64,10 @@ type Source interface {
 	ForEachRollup(fromMS, toMS int64, fn func(store.RollupRow)) error
 	QueryProfiles(fromMS, toMS int64) ([]store.ProfileRecord, error)
 	QuerySystemEvents(fromMS, toMS int64) ([]netenv.SystemEvent, error)
+}
+
+type CoverageSource interface {
+	QueryCoverage(fromMS, toMS int64) (store.Coverage, error)
 }
 
 // Network describes the network NetScan is on now. Any field may be empty.
@@ -142,6 +146,7 @@ type Report struct {
 
 	Sent, Failed int64 // probes sent and not answered, ISP first hop left out
 	LossPct      float64
+	Coverage     store.Coverage
 
 	Latency   LatencyStats
 	LatSeries []LatPoint
@@ -197,6 +202,14 @@ func Build(src Source, opts Options) (*Report, error) {
 	sys, err := src.QuerySystemEvents(fromMS, toMS)
 	if err != nil {
 		return nil, fmt.Errorf("read system events: %w", err)
+	}
+
+	if cs, ok := src.(CoverageSource); ok {
+		cov, err := cs.QueryCoverage(fromMS, toMS)
+		if err != nil {
+			return nil, fmt.Errorf("read coverage: %w", err)
+		}
+		r.Coverage = cov
 	}
 
 	agg := newAggregator(r)

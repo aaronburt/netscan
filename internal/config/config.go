@@ -95,6 +95,13 @@ type NotifyConfig struct {
 	HealthAfterS int  `json:"health_after_s"`
 }
 
+type BackupConfig struct {
+	Enabled       bool   `json:"enabled"`
+	Dir           string `json:"dir"`
+	Keep          int    `json:"keep"`
+	IntervalHours int    `json:"interval_hours"`
+}
+
 type Config struct {
 	HTTP             HTTPConfig      `json:"http"`
 	Latency          LatencyConfig   `json:"latency"`
@@ -102,6 +109,7 @@ type Config struct {
 	PostResumeGraceS int             `json:"post_resume_grace_s"`
 	Update           UpdateConfig    `json:"update"`
 	Notify           NotifyConfig    `json:"notify"`
+	Backup           BackupConfig    `json:"backup"`
 
 	// ActiveProfile is the id of the profile the monitor runs. Profiles holds
 	// the custom ones; the built-ins live in code.
@@ -142,6 +150,7 @@ func DefaultConfig() Config {
 		},
 		PostResumeGraceS: 20,
 		Notify:           NotifyConfig{Enabled: true, MinOutageS: 300, HealthAlerts: true, HealthAfterS: 300},
+		Backup:           BackupConfig{Enabled: true, Keep: 7, IntervalHours: 24},
 		ActiveProfile:    ProfileStandard,
 		Update: UpdateConfig{
 			CheckOnStartup: true,
@@ -224,6 +233,12 @@ func (c *Config) ValidateAndApplyMinimums() {
 	if c.Notify.HealthAfterS < 60 {
 		c.Notify.HealthAfterS = d.Notify.HealthAfterS
 	}
+	if c.Backup.Keep < 1 {
+		c.Backup.Keep = d.Backup.Keep
+	}
+	if c.Backup.IntervalHours < 1 {
+		c.Backup.IntervalHours = d.Backup.IntervalHours
+	}
 	if c.Notify.MinOutageS < 30 {
 		c.Notify.MinOutageS = d.Notify.MinOutageS
 	}
@@ -295,6 +310,17 @@ func DBPath() string {
 
 func PortPath() string {
 	return filepath.Join(DataDir(), "port")
+}
+
+func (c Config) BackupDir() string {
+	if c.Backup.Dir != "" {
+		dir := os.ExpandEnv(c.Backup.Dir)
+		if filepath.IsAbs(dir) {
+			return dir
+		}
+		return filepath.Join(DataDir(), dir)
+	}
+	return filepath.Join(DataDir(), "backups")
 }
 
 func AppLogPath() string {

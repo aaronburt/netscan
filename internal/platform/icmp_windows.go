@@ -188,7 +188,10 @@ func SendEcho(ip net.IP, ttl byte, timeout time.Duration, seq uint64) (EchoResul
 
 	reply := (*ICMPEchoReply)(unsafe.Pointer(&replyBuffer[0]))
 	repAddrBytes := *(*[4]byte)(unsafe.Pointer(&reply.Address))
-	replyIP := net.IPv4(repAddrBytes[0], repAddrBytes[1], repAddrBytes[2], repAddrBytes[3])
+	var replyIP net.IP
+	if repAddrBytes != [4]byte{} {
+		replyIP = net.IPv4(repAddrBytes[0], repAddrBytes[1], repAddrBytes[2], repAddrBytes[3])
+	}
 
 	result := EchoResult{
 		DurationUS:  duration.Microseconds(),
