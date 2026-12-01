@@ -183,7 +183,7 @@ func TestSoakWeek(t *testing.T) {
 	a := start(t, path, cfg, clk)
 
 	var lostFrom, lostTo time.Time
-	var seq uint64
+	var seq, flushedAt uint64
 	slept, crashed, changed := false, false, false
 	expected := map[time.Time]int{}
 
@@ -237,8 +237,9 @@ func TestSoakWeek(t *testing.T) {
 		}
 		a.record(a.det.Tick(now))
 		expected[now.Truncate(time.Minute)]++
-		if seq%4000 == 0 {
+		if seq-flushedAt >= 2000 {
 			a.writer.FlushSync()
+			flushedAt = seq
 		}
 	}
 	a.writer.FlushSync()
