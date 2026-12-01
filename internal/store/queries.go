@@ -73,9 +73,12 @@ func NewStoreReader(db *sql.DB) *StoreReader {
 	return &StoreReader{db: db}
 }
 
+const eventMaintenance = `kind = 'outage' AND EXISTS (SELECT 1 FROM maintenance_windows AS m
+	WHERE m.end_ms > events.start_ms AND m.start_ms < COALESCE(events.end_ms, ?) AND m.end_ms > m.start_ms)`
+
 func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) {
 	where := []string{"1=1"}
-	args := []any{filter.IncludeNotes}
+	args := []any{filter.IncludeNotes, time.Now().UnixMilli()}
 
 	if filter.FromMS > 0 {
 		where = append(where, "start_ms >= ?")
@@ -107,11 +110,11 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 	query := fmt.Sprintf(`SELECT
 		id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, end_uncert_ms,
 		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id,
-		CASE WHEN ? THEN note ELSE '' END
+		CASE WHEN ? THEN note ELSE '' END, %s
 	FROM events
 	WHERE %s
 	ORDER BY start_ms DESC
-	LIMIT ? OFFSET ?;`, strings.Join(where, " AND "))
+	LIMIT ? OFFSET ?;`, eventMaintenance, strings.Join(where, " AND "))
 
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -145,6 +148,7 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 			&ctxStr,
 			&profileID,
 			&e.Note,
+			&e.Maintenance,
 		); err != nil {
 			return nil, err
 		}
@@ -183,10 +187,10 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 func (r *StoreReader) QueryEventByID(id int64) (*EventDetail, error) {
 	query := `SELECT
 		id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, end_uncert_ms,
-		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id, note
+		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id, note, ` + eventMaintenance + `
 	FROM events WHERE id = ?;`
 
-	row := r.db.QueryRow(query, id)
+	row := r.db.QueryRow(query, time.Now().UnixMilli(), id)
 
 	var e detector.Event
 	var kindStr, classStr string
@@ -212,6 +216,7 @@ func (r *StoreReader) QueryEventByID(id int64) (*EventDetail, error) {
 		&ctxStr,
 		&profileID,
 		&e.Note,
+		&e.Maintenance,
 	); err != nil {
 		return nil, err
 	}

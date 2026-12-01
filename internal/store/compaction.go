@@ -226,6 +226,9 @@ func (c *Compactor) expireOldData(db *sql.DB, now time.Time) error {
 	if err := deleteBatch(db, "events", "start_ms < ?", cutoffEvents); err != nil {
 		return err
 	}
+	if err := deleteBatch(db, "maintenance_windows", "end_ms < ?", cutoffEvents); err != nil {
+		return err
+	}
 	if err := deleteBatch(db, "system_events", "ts_ms < ?", cutoffEvents); err != nil {
 		return err
 	}

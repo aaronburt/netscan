@@ -91,6 +91,7 @@ A drop is counted only when **at least two of TCP, DNS and HTTP fail at the same
 ## Everyday use
 
 - **Alerts.** If a drop lasts 5 minutes, NetScan tells you once: a Windows notification, a Linux desktop notification, or a warning in the log on a server. Turn alerts on or off with the **Alerts** button.
+- **Planned maintenance.** Use **Maintenance** to mute outage alerts for a set duration or schedule a start and end time. Probes keep running, and History marks outages that overlap maintenance. You can end an active mute early or edit or cancel an upcoming one.
 - **Profiles.** *Standard* (the default) is about 3 checks a second. *Aggressive* checks everything, every second, to catch the very shortest drops. *Lax* is gentle on your connection. Switch in the dashboard.
 - **Updates.** The dashboard tells you when there's a new version, and **Download & Install** updates it in place. With Docker, run `docker pull` instead.
 - **Turning the dashboard off.** Right-click the tray icon and untick **Enable WebUI**. Monitoring carries on.

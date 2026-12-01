@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = "3"
+const SchemaVersion = "4"
 
 func OpenDB(path string) (*sql.DB, error) {
 	dir := filepath.Dir(path)
@@ -131,6 +131,13 @@ func InitSchema(db *sql.DB) error {
 			context TEXT
 		);`,
 		`CREATE INDEX IF NOT EXISTS events_start ON events (start_ms);`,
+		`CREATE TABLE IF NOT EXISTS maintenance_windows (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			start_ms INTEGER NOT NULL,
+			end_ms INTEGER NOT NULL CHECK (end_ms >= start_ms),
+			label TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS maintenance_end ON maintenance_windows (end_ms);`,
 		`CREATE TABLE IF NOT EXISTS system_events (
 			id INTEGER PRIMARY KEY,
 			ts_ms INTEGER NOT NULL,
