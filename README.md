@@ -160,6 +160,31 @@ Change it in `config.json`:
 
 `min_outage_s` cannot go below 30. Setting `enabled` to `false` turns alerts off completely: no desktop alert and no log warning. You can also flip it without editing the file, with the **Alerts** button in the dashboard header or **Settings → Outage alerts** in the tray menu. The choice is saved to `config.json` and takes effect immediately.
 
+### Backups
+
+NetScan copies its database to a `backups` folder in its data folder once a day, and again right before a self-update or a history reset. It keeps the newest 7 copies and deletes older ones.
+
+| Install | Backup folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\NetScan\backups` |
+| Linux (systemd service) | `/var/lib/netscan/backups` |
+| Linux (run by hand) | `~/.local/share/netscan/backups` |
+| Docker | `/data/backups`, inside the `netscan-data` volume |
+
+Each copy is about the size of `netscan.db`. With the Standard profile and the default two days of raw samples that is roughly 25 MB, so 7 copies take about 175 MB.
+
+If the database is damaged when NetScan starts, it moves the damaged file aside as `netscan.db.corrupt-<time>` and restores the newest backup that passes a check. If no backup works, it starts with an empty database.
+
+Change the folder, the number kept or how often backups run in `config.json`:
+
+```json
+"backup": { "enabled": true, "dir": "", "keep": 7, "interval_hours": 24 }
+```
+
+An empty `dir` means the default folder. A relative `dir` is taken from the data folder, and `$VAR` style environment variables are expanded. Pointing `dir` at another drive also protects against the disk itself failing. `GET /api/backups` lists the backups, and `POST /api/backups` makes one now.
+
+To restore a backup by hand, stop NetScan, copy the backup over `netscan.db`, delete `netscan.db-wal` and `netscan.db-shm` if they exist, and start NetScan again.
+
 ### PDF Report
 
 **Export → Full report (PDF)** in the dashboard opens a printable report in a new tab, for the last 24 hours, 7 days or 30 days. It has a summary, a timeline and heatmap of the outages, what caused them, speed and latency charts, the full outage log, which profile was running, and a plain description of how outages are decided. Use the **Print or save as PDF** button (or your browser's print command) and choose **Save as PDF**; the page is laid out as A4 sheets with the page breaks already placed. **Download page** saves the same report as one self-contained HTML file.
