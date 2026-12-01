@@ -248,6 +248,12 @@ go vet ./...
 go test -race ./...
 ```
 
+`internal/soak` simulates a week of checks on a fake clock: scripted drops, ping-only and single-check failures that must not count, a two-hour sleep, a crash and restart, a network change and compaction. It then checks every drop was recorded once with the right timing, every minute has its summary, and compaction kept the drops' raw samples. It takes about 10 seconds and runs in CI as its own job:
+
+```sh
+NETSCAN_SOAK=1 go test ./internal/soak -v
+```
+
 <details>
 <summary><b>Building the Windows binaries</b></summary>
 
