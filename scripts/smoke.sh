@@ -52,12 +52,12 @@ for _ in $(seq 1 40); do
   fi
   sleep 0.5
 done
-curl -fsS "$BASE/healthz" | grep -q '"app":"netscan"'
+grep -q '"app":"netscan"' <<< "$(curl -fsS "$BASE/healthz")"
 
-curl -fsS "$BASE/" | grep -q "NetScan"
-curl -fsS "$BASE/app.js" | grep -q "calcState"
-curl -fsS "$BASE/api/status" | grep -q '"state_string"'
-curl -fsS "$BASE/api/targets" | grep -q '"layer"'
+grep -q "NetScan" <<< "$(curl -fsS "$BASE/")"
+grep -q "calcState" <<< "$(curl -fsS "$BASE/app.js")"
+grep -q '"state_string"' <<< "$(curl -fsS "$BASE/api/status")"
+grep -q '"layer"' <<< "$(curl -fsS "$BASE/api/targets")"
 curl -fsS "$BASE/api/events" > /dev/null
 
 curl -fsS "$BASE/api/samples?limit=5" > /dev/null
