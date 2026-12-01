@@ -36,5 +36,8 @@ ENV NETSCAN_CONTAINER=1 \
 # loopback, so open it on the host or through an SSH tunnel.
 EXPOSE 9095
 
+HEALTHCHECK --interval=60s --timeout=15s --start-period=3m --retries=3 \
+    CMD ["/usr/local/bin/netscan", "-healthcheck"]
+
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/netscan", "-headless"]

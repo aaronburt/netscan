@@ -160,6 +160,29 @@ Change it in `config.json`:
 
 `min_outage_s` cannot go below 30. Setting `enabled` to `false` turns alerts off completely: no desktop alert and no log warning. You can also flip it without editing the file, with the **Alerts** button in the dashboard header or **Settings → Outage alerts** in the tray menu. The choice is saved to `config.json` and takes effect immediately.
 
+### Health Check
+
+`GET /healthz` reports whether NetScan is actually working, not just running. It answers `200` when every check passes and `503` when one fails:
+
+| Check | Fails when |
+| --- | --- |
+| `probes` | no probe result has arrived for 3 minutes (a paused monitor counts as healthy) |
+| `database` | a simple query against `netscan.db` fails or takes over 3 seconds |
+| `writes` | a write to the database failed in the last 5 minutes |
+| `dropped_samples` | samples were dropped because the writer fell behind in the last 5 minutes |
+
+```json
+{"app":"netscan","status":"ok","version":"v0.14","uptime_s":5400,"checks":[{"name":"probes","ok":true,"detail":"last result 1s ago"}, ...]}
+```
+
+`netscan -healthcheck` asks the running instance and exits `0` when it is healthy and `1` when it is not, printing the failing checks.
+
+- **systemd:** the service runs as `Type=notify` with `WatchdogSec=300`. NetScan pings the watchdog only while healthy, so systemd restarts it after about 5 minutes of failing checks. Re-run `install.sh` to pick up the new unit file. The old unit keeps working without the watchdog.
+- **Docker:** the image has a `HEALTHCHECK` that runs `netscan -healthcheck` every minute, so `docker ps` shows the container as `unhealthy` when checks fail. Docker does not restart unhealthy containers by itself.
+- **Uptime tools:** point Uptime Kuma or similar at `http://127.0.0.1:9095/healthz` and alert on anything other than `200`.
+
+When the overall status changes, NetScan logs `health check failing` with the failing checks, and `health check passing again` when it recovers.
+
 ### PDF Report
 
 **Export → Full report (PDF)** in the dashboard opens a printable report in a new tab, for the last 24 hours, 7 days or 30 days. It has a summary, a timeline and heatmap of the outages, what caused them, speed and latency charts, the full outage log, which profile was running, and a plain description of how outages are decided. Use the **Print or save as PDF** button (or your browser's print command) and choose **Save as PDF**; the page is laid out as A4 sheets with the page breaks already placed. **Download page** saves the same report as one self-contained HTML file.

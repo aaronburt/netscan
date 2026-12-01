@@ -21,6 +21,7 @@ import (
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
 	"github.com/aaronburt/netscan/internal/export"
+	"github.com/aaronburt/netscan/internal/health"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
 	"github.com/aaronburt/netscan/internal/notify"
@@ -51,6 +52,7 @@ type Server struct {
 	csrfToken string
 
 	notifier      *notify.Notifier
+	health        *health.Monitor
 	persistNotify func(bool) error
 	server        *http.Server
 	listener      net.Listener
@@ -313,10 +315,23 @@ func (s *Server) handleResetHistory(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"ok":true,"message":"Timeline history successfully reset"}`))
 }
 
-func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) SetHealth(m *health.Monitor) {
+	s.health = m
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"app":"netscan"}`))
+	w.Header().Set("Cache-Control", "no-store")
+	if s.health == nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"app":"netscan","status":"ok"}`))
+		return
+	}
+	rep := s.health.Evaluate(r.Context())
+	if !rep.Healthy() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	_ = json.NewEncoder(w).Encode(rep)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
