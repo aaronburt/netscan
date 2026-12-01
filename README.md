@@ -1,21 +1,205 @@
 <p align="center"><img src="assets/logo.svg" width="96" alt="NetScan logo"></p>
 
-# NetScan
+<h1 align="center">NetScan</h1>
 
-A lightweight internet stability monitor for Windows and Linux (amd64 and arm64, including the Raspberry Pi) designed to detect micro-drops, isolate connection faults, and log historical network health.
+<p align="center"><b>Find out when your internet drops, for how long, and whose fault it was.</b></p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/aaronburt/netscan/releases/latest"><img src="https://img.shields.io/github/v/release/aaronburt/netscan?label=release" alt="Latest release"></a>
+  <a href="https://github.com/aaronburt/netscan/actions/workflows/build.yml"><img src="https://github.com/aaronburt/netscan/actions/workflows/build.yml/badge.svg?branch=main" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache%202.0-blue" alt="Licence: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Raspberry%20Pi-informational" alt="Platforms: Windows, Linux, Raspberry Pi">
+  <a href="https://github.com/aaronburt/netscan/pkgs/container/netscan"><img src="https://img.shields.io/badge/docker-ghcr.io%2Faaronburt%2Fnetscan-2496ED?logo=docker&logoColor=white" alt="Docker image"></a>
+</p>
 
-- **Micro-Drop Detection**: High-frequency probing to catch outages lasting under 10 seconds.
-- **Fault Domain Isolation**: Identifies failures at Gateway, WAN, DNS, or HTTP levels.
-- **System Tray Integration**: Background monitoring with dynamic status icon.
-- **Web Dashboard**: Built-in UI for inspecting latency, outages, and event timelines.
-- **Telemetry & Exports**: SQLite-backed history with exportable reports.
-- **Self-Updating**: Direct GitHub release checking, background notifications, and one-click in-place updates.
+NetScan runs quietly in the background and checks your internet connection several times a second. When the connection drops, even for a couple of seconds, it writes down when it happened, how long it lasted and where it broke: your own Wi-Fi or router, or somewhere out on your provider's network. You get a live dashboard in your browser and a printable report you can send to your internet provider.
 
-## Build
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard.png" alt="The NetScan dashboard showing a healthy connection, uptime figures and live response times">
+</picture>
 
-The app icon lives in `assets/logo.svg`. The Windows resource files (`cmd/*/rsrc_windows_amd64.syso`) embed `assets/logo.ico` and are picked up automatically by `go build`. To regenerate after changing the logo: `rsrc -ico assets/logo.ico -arch amd64 -o cmd/netscan/rsrc_windows_amd64.syso` (and copy to `cmd/installer/`).
+## Why use it
+
+- **Catch the short drops.** Video calls freeze and games disconnect over drops of a few seconds, which most speed tests never see. NetScan notices drops that short.
+- **Know whose problem it is.** It checks your router and the internet side separately. If your router kept answering while the internet went away, the fault is upstream, and the dashboard says so in plain words.
+- **Have proof.** Every drop is saved with its time and length, so you can show your provider a week or a month of evidence instead of "it keeps cutting out".
+- **Set and forget.** It starts with your computer, sits in the system tray (or runs as a service on Linux), and updates itself.
+
+## Install
+
+Pick the one that matches the machine you want to watch your connection from. Everything is free and downloads from the [latest release](https://github.com/aaronburt/netscan/releases/latest).
+
+### Windows
+
+1. Download **`netscan-installer.exe`** from the [latest release](https://github.com/aaronburt/netscan/releases/latest).
+2. Run it. NetScan installs, starts, and adds an icon to your system tray.
+3. Open the dashboard at **[http://127.0.0.1:9095](http://127.0.0.1:9095)**, or right-click the tray icon.
+
+To remove it, use **Settings → Apps → Installed apps → NetScan → Uninstall**.
+
+### Linux and Raspberry Pi
+
+Download the file for your computer from the [latest release](https://github.com/aaronburt/netscan/releases/latest): `netscan-linux-amd64.tar.gz` for a normal PC, or `netscan-linux-arm64.tar.gz` for a Raspberry Pi 4 or 5 (64-bit) and other ARM boards. Then:
+
+```sh
+tar -xzf netscan-linux-arm64.tar.gz
+cd netscan-linux-arm64
+sudo ./install.sh
+```
+
+NetScan now runs in the background and starts on boot. The dashboard is at [http://127.0.0.1:9095](http://127.0.0.1:9095) on that machine.
+
+### Docker
+
+```sh
+docker run -d --name netscan --restart unless-stopped \
+  --network host -v netscan-data:/data \
+  ghcr.io/aaronburt/netscan:latest
+```
+
+Or use the [`docker-compose.yml`](docker-compose.yml) in this repo with `docker compose up -d`. Host networking (`--network host`) matters: without it NetScan would watch Docker's internal network instead of yours.
+
+> **Seeing the dashboard from another computer?** On Linux and Docker the dashboard only listens on the machine itself, because it has no login. From your laptop, run `ssh -L 9095:127.0.0.1:9095 <pi-or-server>` and open [http://127.0.0.1:9095](http://127.0.0.1:9095).
+
+## What you'll see
+
+**The dashboard** shows whether you're online right now, how quickly each part of the connection is answering, and the last 7 days at a glance. Every dark block with a red mark is a drop; click it to see the seconds around it. The table underneath lists each drop with its length and cause.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png">
+  <img src="docs/images/history.png" alt="Seven days of connection history as a heatmap, with a table of outages and their causes">
+</picture>
+
+**The report** (**Export → Full report (PDF)**) turns the last 24 hours, 7 days or 30 days into a few A4 pages: a summary, when the drops happened, what caused them, response times, and a full log. Print it or save it as a PDF to send to your provider.
+
+<p align="center"><img src="docs/images/report.png" alt="The first three pages of a NetScan connection stability report"></p>
+
+## How it decides you're offline
+
+NetScan checks four things, from closest to furthest away:
+
+| Check | What it asks | Plain meaning |
+|---|---|---|
+| **Router** (gateway) | Does my router answer? | Is my Wi-Fi or cable to the router OK? |
+| **Ping** | Do big public servers answer a ping? | Is the internet reachable at all? |
+| **TCP and DNS** | Can I open a connection and look up a website name? | Would apps and browsers work? |
+| **HTTP** | Can I load a tiny test web page? | Would a real website load? |
+
+A drop is counted only when **at least two of TCP, DNS and HTTP fail at the same time**. One failed check on its own is treated as a blip, and ping alone never counts, because some networks block it. If the router kept answering during a drop, the problem was on your provider's side.
+
+## Everyday use
+
+- **Alerts.** If a drop lasts 5 minutes, NetScan tells you once: a Windows notification, a Linux desktop notification, or a warning in the log on a server. Turn alerts on or off with the **Alerts** button.
+- **Profiles.** *Standard* (the default) is about 3 checks a second. *Aggressive* checks everything, every second, to catch the very shortest drops. *Lax* is gentle on your connection. Switch in the dashboard.
+- **Updates.** The dashboard tells you when there's a new version, and **Download & Install** updates it in place. With Docker, run `docker pull` instead.
+- **Turning the dashboard off.** Right-click the tray icon and untick **Enable WebUI**. Monitoring carries on.
+
+## More detail
+
+<details>
+<summary><b>Linux service details</b></summary>
+
+The installer creates a `netscan` system user, puts the program in `/opt/netscan/netscan` (linked from `/usr/local/bin/netscan`), and installs and starts `netscan.service`. History and settings live in `/var/lib/netscan`. Running `install.sh` from a newer tarball upgrades in place.
+
+```sh
+systemctl status netscan
+journalctl -u netscan -f
+```
+
+Linux builds have no tray icon. The service user owns `/opt/netscan`, so the dashboard's **Download & Install** button can update NetScan: it checks the release checksum, swaps the program and exits so systemd starts the new version. If the program's folder isn't writable, the dashboard points you to the release page instead. From a shell, run `netscan -update` and then `sudo systemctl restart netscan`.
+
+To remove it, run `sudo ./uninstall.sh` from the extracted folder. Your history stays in `/var/lib/netscan`; add `--purge` to delete it and the `netscan` user too.
+
+</details>
+
+<details>
+<summary><b>Docker details</b></summary>
+
+The image is built for amd64 and arm64, runs as a non-root user (UID 65532) on a minimal distroless base, and is tagged with each version and `latest` at `ghcr.io/aaronburt/netscan`.
+
+- **Network:** host networking lets NetScan see your real router, ARP table and network interfaces. On a bridge network it would see Docker's own gateway.
+- **Updates:** the Updates button is hidden in a container, because the image is the update. Run `docker compose pull && docker compose up -d`, or pull and recreate the container.
+- **Data:** history and settings live in the `netscan-data` volume. To use a host folder instead, bind-mount it to `/data` and make it writable: `sudo chown -R 65532:65532 ./data`.
+- **Pings:** the router and ping checks need unprivileged ping sockets, because the container has no raw-socket rights. Check with `sysctl net.ipv4.ping_group_range`. If the range doesn't include 65532, allow it:
+
+  ```sh
+  echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/99-netscan.conf
+  sudo sysctl --system
+  ```
+
+  Without that, NetScan logs a warning and leaves the router and ping checks as unknown. Drops are still detected from TCP, DNS and HTTP.
+
+</details>
+
+<details>
+<summary><b>Windows installer options</b></summary>
+
+```powershell
+.\netscan-installer.exe -silent      # install without any windows
+.\netscan-installer.exe -uninstall   # remove NetScan
+```
+
+Command-line options for `netscan.exe` itself:
+
+| Option | What it does |
+|---|---|
+| `-headless` | Run in a console window with no tray icon |
+| `-config path\to\config.json` | Use a different settings file |
+| `-check-update` | Check GitHub for a newer release |
+| `-update` | Download and install the latest release |
+| `-reset` | Delete all recorded history and exit |
+
+`updater.exe` in the install folder does the same as `-update` on its own: it downloads the latest release, stops NetScan, replaces it and starts it again.
+
+</details>
+
+<details>
+<summary><b>How often it checks</b></summary>
+
+With the Standard profile NetScan sends about 3 checks a second:
+
+| Check | How often |
+|---|---|
+| Router ping | every second |
+| First internet ping host (1.1.1.1) | every second |
+| Other ping hosts | one every 5 s, taking turns |
+| Provider's first hop ping | every 2 s |
+| TCP, DNS | one target every 5 s, taking turns |
+| HTTP | one target every 15 s, taking turns |
+
+A failed check is retried straight away against another target of the same kind, and anything suspicious switches to fast mode, which checks every target every half second until things settle. The rates are the `intervals` section of `config.json` (`isp_hop_ms`, `wan_icmp_secondary_ms`, `wan_tcp_ms`, `dns_ms`, `http_ms`). Set them all to `normal_ms` to check everything every tick.
+
+</details>
+
+<details>
+<summary><b>Alerts and report settings</b></summary>
+
+Alerts are set in `config.json`:
+
+```json
+"notify": { "enabled": true, "min_outage_s": 300 }
+```
+
+`min_outage_s` can't go below 30. Setting `enabled` to `false` turns alerts off completely, including the log warning. The **Alerts** button in the dashboard and **Settings → Outage alerts** in the tray menu change the same setting.
+
+The report is also served at `http://127.0.0.1:9095/api/export/report.html?period=24h|7d|30d` (add `&download=1` to save it as one HTML file). It uses the same history as the dashboard: one-minute summaries are kept for 30 days and drops for 90. Latency figures for a whole period are estimated from those summaries, and packet coverage shows as "Not recorded" because it isn't tracked yet.
+
+</details>
+
+## For developers
+
+NetScan is written in Go. The platform-specific code lives in `internal/platform` behind build tags, so the core (checks, scheduler, outage detection, storage, dashboard) builds and tests on any OS.
+
+```sh
+go vet ./...
+go test -race ./...
+```
+
+<details>
+<summary><b>Building the Windows binaries</b></summary>
+
+The app icon is `assets/logo.svg`. The Windows resource files (`cmd/*/rsrc_windows_amd64.syso`) embed `assets/logo.ico` and are picked up by `go build`. After changing the logo, run `rsrc -ico assets/logo.ico -arch amd64 -o cmd/netscan/rsrc_windows_amd64.syso` and copy the result to `cmd/installer/`.
 
 ```powershell
 go build -ldflags "-H=windowsgui" -o dist\netscan.exe ./cmd/netscan
@@ -26,181 +210,21 @@ cmd /c copy /b dist\installer-base.exe+dist\netscan-windows-amd64.zip dist\netsc
 Remove-Item dist\installer-base.exe
 ```
 
-## How often it probes
+</details>
 
-In normal mode NetScan makes about 3 probes a second:
+<details>
+<summary><b>How releases work</b></summary>
 
-| Probe | Normal mode |
-|---|---|
-| Gateway ping | every second |
-| First WAN ping host (1.1.1.1) | every second |
-| Other WAN ping hosts | one every 5 s, alternating |
-| ISP hop ping | every 2 s |
-| WAN TCP, DNS | one target every 5 s, rotating |
-| HTTP | one target every 15 s, rotating |
+Versions are `MAJOR.MINOR` with no patch number. `0.9.8` was the last three-part release, so the next ones are `0.10`, `0.11`, `0.12` and so on, with no upper limit.
 
-A failed probe is confirmed straight away against another target in the same layer, and anything suspicious switches to fast mode, which probes every target every 0.5 s until things settle. Those rates are the `intervals` section of `config.json` (`isp_hop_ms`, `wan_icmp_secondary_ms`, `wan_tcp_ms`, `dns_ms`, `http_ms`). Set them all to `normal_ms` to probe every layer every tick.
+Every merged pull request ships its own release as a minor bump (`0.10` → `0.11`). The PR title doesn't set the version, but it still needs a [Conventional Commit](https://www.conventionalcommits.org/) type prefix such as `fix:` or `docs:`, and `!` breaking-change markers are rejected by the `PR title` check.
 
-## Development
+On merge, the `Release` workflow tests and builds everything, then creates the tag and GitHub Release with `netscan-windows-amd64.zip`, `netscan-installer.exe`, `netscan.exe`, `updater.exe`, `netscan-linux-amd64.tar.gz`, `netscan-linux-arm64.tar.gz` and `checksums.txt`, and pushes the container image to `ghcr.io/aaronburt/netscan` for amd64 and arm64.
 
-NetScan runs on Windows and Linux. OS-specific code lives in `internal/platform` behind build tags, and the core packages (probes, scheduler, detector, store, server) build and test on any OS.
+- **Major release:** never automatic. Go to **Actions → Release → Run workflow**, pick `main`, and set `bump` to `major` (`0.99` → `1.0`).
+- **Rebuilding a release:** if a release run fails, run the same workflow with `rebuild_tag` set to the tag (for example `v0.10`) to rebuild and re-upload its assets.
 
-```sh
-go vet ./...
-go test -race ./...
-```
-
-## Installation
-
-Run the self-contained installer:
-
-```powershell
-.\dist\netscan-installer.exe
-```
-
-Or install silently:
-
-```powershell
-.\dist\netscan-installer.exe -silent
-```
-
-To uninstall:
-
-```powershell
-.\dist\netscan-installer.exe -uninstall
-```
-
-Or use Windows Settings -> Installed Apps -> NetScan -> Uninstall.
-
-## Linux
-
-Linux builds are headless: there is no tray icon, and the dashboard is served on the loopback address only ([http://127.0.0.1:9095](http://127.0.0.1:9095)). Download the tarball for your CPU from the [latest release](https://github.com/aaronburt/netscan/releases/latest) (`netscan-linux-amd64.tar.gz`, or `netscan-linux-arm64.tar.gz` for a Raspberry Pi 4 or other 64-bit ARM board), then install it as a systemd service:
-
-```sh
-tar -xzf netscan-linux-arm64.tar.gz
-cd netscan-linux-arm64
-sudo ./install.sh
-```
-
-The script creates a `netscan` system user, installs the binary to `/opt/netscan/netscan` (linked from `/usr/local/bin/netscan`) and the unit to `/etc/systemd/system/netscan.service`, then enables and starts the service. History and config live in `/var/lib/netscan`. Running `install.sh` again from a newer tarball upgrades in place.
-
-```sh
-systemctl status netscan
-journalctl -u netscan -f
-```
-
-The service user owns `/opt/netscan`, so the dashboard's **Download & Install** button can update NetScan itself: it verifies the release checksum, swaps the binary, and exits so systemd (`Restart=always`) starts the new version. If the binary's directory isn't writable (for example a binary you placed in `/usr/local/bin` yourself), the dashboard points you to the release page instead. To update from a shell, run `sudo systemctl restart netscan` after `netscan -update`, or re-run `install.sh` from the new tarball.
-
-To remove it, run `sudo ./uninstall.sh` from the extracted tarball. Your history is kept in `/var/lib/netscan`; add `--purge` to delete it and the `netscan` user too.
-
-## Docker
-
-NetScan also ships as a container image for amd64 and arm64, including a Raspberry Pi 4 or other 64-bit ARM board. The image runs headless as a nonroot user on a distroless base. Run Compose on the host you want to monitor:
-
-```sh
-docker compose up -d --build                  # build from this checkout
-docker compose pull && docker compose up -d   # or run the published image
-```
-
-Published images are at `ghcr.io/aaronburt/netscan`, with a version tag and `latest` on every release.
-
-- **Network:** the Compose file uses host networking, so NetScan sees the host's default gateway, ARP table and interfaces. The gateway checks depend on that. On a bridge network it would see Docker's own gateway instead.
-- **Dashboard:** it listens on `127.0.0.1:9095` on the host. From another machine, open an SSH tunnel with `ssh -L 9095:127.0.0.1:9095 <host>` and browse to http://127.0.0.1:9095 there. The dashboard has no login, so it stays on loopback.
-- **Updates:** the Updates button is hidden in a container, because the image is the update. Run `docker compose pull && docker compose up -d` to move to a new release.
-- **Data:** history and config live in the `netscan-data` volume. To keep them in a host folder, bind-mount it and make it writable by UID 65532: `sudo chown -R 65532:65532 ./data`.
-- **Pings:** gateway and WAN ping checks need unprivileged ping sockets, since the container has no raw-socket rights. Check the host with `sysctl net.ipv4.ping_group_range`. If the range does not include 65532, allow it:
-
-  ```sh
-  echo 'net.ipv4.ping_group_range = 0 2147483647' | sudo tee /etc/sysctl.d/99-netscan.conf
-  sudo sysctl --system
-  ```
-
-  Without that, NetScan logs a warning and leaves the gateway and WAN ping layers unknown. Outage detection still uses TCP, DNS and HTTP.
-
-## Usage
-
-### Standard Mode (System Tray)
-
-```powershell
-.\dist\netscan.exe
-```
-
-Open the dashboard in your browser:
-[http://127.0.0.1:9095](http://127.0.0.1:9095)
-
-### Headless Mode (Console)
-
-```powershell
-.\dist\netscan.exe -headless
-```
-
-### Custom Configuration
-
-```powershell
-.\dist\netscan.exe -config path\to\config.json
-```
-
-### Turning the Dashboard Off
-
-Right-click the tray icon and untick **Enable WebUI** to stop serving the dashboard. It takes effect immediately, is remembered across restarts (`"http": {"enabled": false}` in `config.json`), and probing and recording carry on as before. The dashboard-related tray items are greyed out while it is off.
-
-### Outage Alerts
-
-When an outage lasts 5 minutes, NetScan alerts you once for that outage. An outage here is the usual rule: at least two of TCP, DNS and HTTP failing together (ICMP alone never counts). Each alert also writes a `significant outage` warning to the log. Where the desktop alert shows depends on where NetScan runs:
-
-- **Windows**: a toast notification.
-- **Linux with a desktop session**: `notify-send`, when it is installed.
-- **Linux service or Docker**: no desktop to alert, so the log warning is the alert. Watch it with `journalctl -u netscan` or `docker logs`.
-
-Change it in `config.json`:
-
-```json
-"notify": { "enabled": true, "min_outage_s": 300 }
-```
-
-`min_outage_s` cannot go below 30. Setting `enabled` to `false` turns alerts off completely: no desktop alert and no log warning. You can also flip it without editing the file, with the **Alerts** button in the dashboard header or **Settings → Outage alerts** in the tray menu. The choice is saved to `config.json` and takes effect immediately.
-
-### PDF Report
-
-**Export → Full report (PDF)** in the dashboard opens a printable report in a new tab, for the last 24 hours, 7 days or 30 days. It has a summary, a timeline and heatmap of the outages, what caused them, speed and latency charts, the full outage log, which profile was running, and a plain description of how outages are decided. Use the **Print or save as PDF** button (or your browser's print command) and choose **Save as PDF**; the page is laid out as A4 sheets with the page breaks already placed. **Download page** saves the same report as one self-contained HTML file.
-
-The report is also served at `http://127.0.0.1:<port>/api/export/report.html?period=24h|7d|30d` (add `&download=1` to save it). It reads the same database as the dashboard, so it only covers what NetScan recorded: one-minute summaries are kept 30 days and events 90. Latency figures for a whole period are estimated from those summaries. Packet-coverage is shown as "Not recorded" because it is not tracked yet.
-
-### Checking & Installing Updates
-
-Check GitHub for available releases:
-
-```powershell
-.\dist\netscan.exe -check-update
-```
-
-Download and apply latest update directly:
-
-```powershell
-.\dist\netscan.exe -update
-```
-
-Or run the standalone updater helper in the `dist\` folder (pulls latest release, stops `netscan.exe`, replaces the binary, and relaunches it):
-
-```powershell
-.\dist\updater.exe
-```
-
-## Releases
-
-Versions are `MAJOR.MINOR` with no patch number. `0.9.8` was the last three-part release, so the next ones are `0.10`, `0.11`, `0.12` and so on, with no upper limit. Older three-part tags stay as they are.
-
-Every merged PR ships its own release, and each one is a minor bump (`0.10` → `0.11`). The PR title does not set the version. It still needs a [Conventional Commit](https://www.conventionalcommits.org/) type prefix such as `fix:` or `ci:`, and `!` breaking-change markers are rejected.
-
-A `PR title` check enforces the format. On merge, the `Release` workflow tests and builds the Windows binaries, then creates the tag and GitHub Release with `netscan-windows-amd64.zip`, `netscan-installer.exe`, `netscan.exe`, `updater.exe`, `netscan-linux-amd64.tar.gz`, `netscan-linux-arm64.tar.gz` and `checksums.txt`. After the release exists, the same workflow pushes the container image to `ghcr.io/aaronburt/netscan` for amd64 and arm64, tagged with the version and `latest`.
-
-### Major release
-
-Major releases are never automatic. Go to **Actions → Release → Run workflow**, pick `main`, and set `bump` to `major` (`0.99` → `1.0`).
-
-### Rebuilding a release
-
-If a release run fails, run the same workflow with `rebuild_tag` set to the tag (e.g. `v0.10`) to rebuild and re-upload its assets.
+</details>
 
 ## License
 
