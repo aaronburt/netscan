@@ -209,7 +209,7 @@ func HandleExistingInstance(logger *slog.Logger) bool {
 		var body struct {
 			App string `json:"app"`
 		}
-		ok := resp.StatusCode == http.StatusOK &&
+		ok := (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusServiceUnavailable) &&
 			json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&body) == nil &&
 			body.App == "netscan"
 		if ok {

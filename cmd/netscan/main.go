@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"github.com/aaronburt/netscan/internal/app"
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
+	"github.com/aaronburt/netscan/internal/health"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
 	"github.com/aaronburt/netscan/internal/notify"
@@ -48,7 +50,12 @@ func main() {
 	resetFlag := flag.Bool("reset", false, "reset all timeline history and exit")
 	headlessFlag := flag.Bool("headless", false, "run without system tray in console mode")
 	configFlag := flag.String("config", "", "path to custom configuration file")
+	healthcheckFlag := flag.Bool("healthcheck", false, "ask the running instance if it is healthy, exit 0 if so")
 	flag.Parse()
+
+	if *healthcheckFlag {
+		os.Exit(runHealthcheck(*configFlag, os.Stdout))
+	}
 
 	service := app.UnderSystemd(os.Getenv)
 	headless := *headlessFlag || app.ShouldRunHeadless(runtime.GOOS, os.Getenv)
@@ -160,6 +167,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "netscan: failed to open database: %v\n", err)
 			os.Exit(1)
 		}
+		if bk, bErr := store.NewBackups(db, cfg.BackupDir(), cfg.Backup.Keep, nil).Create("pre-reset"); bErr != nil {
+			fmt.Fprintf(os.Stderr, "netscan: could not back up before reset: %v\n", bErr)
+		} else {
+			fmt.Printf("Backed up history to %s\n", bk.Path)
+		}
 		writer := store.NewStoreWriter(db, cfg)
 		err = writer.ResetHistory()
 		_ = db.Close()
@@ -217,26 +229,10 @@ func main() {
 	logger.Info("polling profile", "id", profile.ID, "name", profile.Name, "mode", profile.Mode)
 
 	dbPath := config.DBPath()
-	db, err := store.OpenDB(dbPath)
+	db, err := openDatabase(logger, dbPath, cfg.BackupDir())
 	if err != nil {
-		logger.Error("failed to open database, attempting quarantine", "error", err)
-		_ = store.QuarantineCorruptDB(dbPath)
-		db, err = store.OpenDB(dbPath)
-		if err != nil {
-			logger.Error("failed to open fresh database", "error", err)
-			os.Exit(1)
-		}
-	}
-
-	if err := store.QuickCheck(db); err != nil {
-		logger.Error("quick check failed, quarantining corrupt database", "error", err)
-		_ = db.Close()
-		_ = store.QuarantineCorruptDB(dbPath)
-		db, err = store.OpenDB(dbPath)
-		if err != nil {
-			logger.Error("failed to open fresh database", "error", err)
-			os.Exit(1)
-		}
+		logger.Error("failed to open database", "error", err)
+		os.Exit(1)
 	}
 
 	if err := store.InitSchema(db); err != nil {
@@ -246,11 +242,32 @@ func main() {
 
 	storeWriter := store.NewStoreWriter(db, cfg)
 	storeReader := store.NewStoreReader(db)
+	var pausedFn func() bool
+	healthMon := health.New(health.Options{
+		Version:     version,
+		Paused:      func() bool { return pausedFn != nil && pausedFn() },
+		WriterStats: storeWriter.Stats,
+		PingDB: func(ctx context.Context) error {
+			var one int
+			return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+		},
+		Extra: []func() health.Check{
+			health.DiskCheck(filepath.Dir(dbPath), uint64(cfg.Retention.MinFreeDiskMB)<<20, platform.FreeDiskBytes),
+			health.DBSizeCheck(dbPath, int64(cfg.Retention.MaxDBMB)<<20),
+		},
+	})
+	backups := store.NewBackups(db, cfg.BackupDir(), cfg.Backup.Keep, logger)
 
 	startedAt := time.Now().UTC()
 	profileHistory, err := store.NewProfileHistory(db, storeWriter, startedAt)
 	if err != nil {
 		logger.Error("failed to start profile history", "error", err)
+		os.Exit(1)
+	}
+
+	coverage, err := store.NewCoverageTracker(db, storeWriter, time.Minute)
+	if err != nil {
+		logger.Error("failed to start coverage log", "error", err)
 		os.Exit(1)
 	}
 
@@ -323,6 +340,9 @@ func main() {
 		return nil
 	}
 	srv.SetNotifier(notifier, setNotify)
+	srv.SetHealth(healthMon)
+	pausedFn = sched.IsPaused
+	srv.SetBackups(backups)
 	reloadProfilesOnSignal(logger, srv.ReloadProfiles)
 	if cfg.HTTP.Enabled {
 		if err := srv.Start(); err != nil {
@@ -350,6 +370,7 @@ func main() {
 				h.PublishEvent(*evt)
 			}
 			profileHistory.Close(time.Now().UTC())
+			coverage.Close(time.Now().UTC())
 			rootCancel()
 			if !supervisor.Stop(5 * time.Second) {
 				logger.Warn("components did not stop in time")
@@ -366,6 +387,11 @@ func main() {
 		shutdown("restarting for update")
 	})
 	updaterMgr.SetContainer(inContainer)
+	updaterMgr.SetBeforeApply(func() {
+		if _, err := backups.Create("pre-update"); err != nil {
+			logger.Warn("pre-update backup failed", "error", err)
+		}
+	})
 	srv.SetUpdaterManager(updaterMgr)
 	if cfg.Update.CheckOnStartup && !inContainer {
 		updaterMgr.StartBackgroundChecker(rootCtx, time.Duration(cfg.Update.AutoCheckHours)*time.Hour)
@@ -397,6 +423,7 @@ func main() {
 				return nil
 
 			case res := <-probeOutCh:
+				healthMon.NoteProbe(time.Now())
 				annotated, created, closed := det.ProcessProbe(res)
 				storeWriter.QueueSample(annotated)
 				if created != nil {
@@ -439,6 +466,57 @@ func main() {
 				h.PublishSnapshot(snap)
 			}
 		}
+	})
+
+	watchdog := health.WatchdogInterval()
+	healthEvery := 30 * time.Second
+	if watchdog > 0 && watchdog/3 < healthEvery {
+		healthEvery = watchdog / 3
+	}
+	var healthAlerts *notify.HealthAlerts
+	if cfg.Notify.HealthAlerts {
+		healthAlerts = notify.NewHealthAlerts(notifier, time.Duration(cfg.Notify.HealthAfterS)*time.Second)
+	}
+	supervisor.Run("health", func(ctx context.Context) error {
+		wasHealthy := true
+		return healthMon.Run(ctx, healthEvery, func(r health.Report) {
+			healthy := r.Healthy()
+			if healthy != wasHealthy {
+				if healthy {
+					logger.Info("health check passing again")
+				} else {
+					var failing []string
+					for _, c := range r.Checks {
+						if !c.OK {
+							failing = append(failing, c.Name+": "+c.Detail)
+						}
+					}
+					logger.Warn("health check failing", "checks", strings.Join(failing, "; "))
+				}
+				wasHealthy = healthy
+			}
+			if healthAlerts != nil {
+				healthAlerts.Observe(r, time.Now())
+			}
+			if r.Alive() && watchdog > 0 {
+				_, _ = health.SdNotify("WATCHDOG=1")
+			}
+		})
+	})
+	if _, err := health.SdNotify("READY=1"); err != nil {
+		logger.Warn("could not tell systemd that NetScan is ready", "error", err)
+	}
+
+	if cfg.Backup.Enabled {
+		supervisor.Run("backups", func(ctx context.Context) error {
+			return backups.Run(ctx, time.Duration(cfg.Backup.IntervalHours)*time.Hour, 2*time.Minute)
+		})
+	} else {
+		logger.Info("scheduled database backups are off")
+	}
+
+	supervisor.Run("coverage", func(ctx context.Context) error {
+		return coverage.Run(ctx, sched.IsPaused)
 	})
 
 	supervisor.Run("outage-notifier", func(ctx context.Context) error {

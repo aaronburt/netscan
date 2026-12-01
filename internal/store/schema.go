@@ -47,7 +47,15 @@ func QuickCheck(db *sql.DB) error {
 func QuarantineCorruptDB(path string) error {
 	ts := time.Now().UTC().Format("20060102-150405")
 	backupPath := fmt.Sprintf("%s.corrupt-%s", path, ts)
-	return os.Rename(path, backupPath)
+	if err := os.Rename(path, backupPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, side := range []string{"-wal", "-shm"} {
+		if err := os.Rename(path+side, backupPath+side); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func InitSchema(db *sql.DB) error {

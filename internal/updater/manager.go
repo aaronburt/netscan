@@ -46,6 +46,7 @@ type Manager struct {
 	repo            string
 	currentVersion  string
 	onBeforeRestart func()
+	onBeforeApply   func()
 	onStatusChange  func(StatusResponse)
 
 	state            UpdateState
@@ -73,6 +74,12 @@ func NewManager(repo, currentVersion string, onBeforeRestart func()) *Manager {
 		canApply:        CanReplaceBinary(),
 		supervised:      os.Getenv("INVOCATION_ID") != "",
 	}
+}
+
+func (m *Manager) SetBeforeApply(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onBeforeApply = fn
 }
 
 func (m *Manager) SetHTTPClient(client *http.Client) {
@@ -187,9 +194,14 @@ func (m *Manager) Apply(ctx context.Context) error {
 	assetURL := m.latestRelease.AssetURL
 	expectedHash := m.latestRelease.ExpectedHash
 	client := m.httpClient
+	beforeApply := m.onBeforeApply
 	m.mu.Unlock()
 
 	m.notifyStatusChanged()
+
+	if beforeApply != nil {
+		beforeApply()
+	}
 
 	exePath, err := ExecutablePath()
 	if err != nil {
