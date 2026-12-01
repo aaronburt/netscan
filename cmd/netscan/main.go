@@ -268,6 +268,7 @@ func main() {
 	netEnv := netenv.NewNetEnv(registry, sysEventCh)
 
 	h := hub.NewHub()
+	notifier := notify.New(time.Duration(cfg.Notify.MinOutageS)*time.Second, cfg.Notify.Enabled, notify.Send, logger)
 
 	var sched *scheduler.Scheduler
 	det := detector.NewDetector(cfg, profile, nil, func(fast bool) {
@@ -313,6 +314,15 @@ func main() {
 		os.Exit(1)
 	}
 	srv.SetProfiles(profileSwitcher, *configFlag)
+	setNotify := func(on bool) error {
+		if err := config.SetNotifyEnabled(*configFlag, on); err != nil {
+			logger.Warn("could not persist outage alert setting", "error", err)
+			return err
+		}
+		logger.Info("outage alerts toggled", "enabled", on)
+		return nil
+	}
+	srv.SetNotifier(notifier, setNotify)
 	reloadProfilesOnSignal(logger, srv.ReloadProfiles)
 	if cfg.HTTP.Enabled {
 		if err := srv.Start(); err != nil {
@@ -431,13 +441,10 @@ func main() {
 		}
 	})
 
-	if cfg.Notify.Enabled {
-		notifier := notify.New(time.Duration(cfg.Notify.MinOutageS)*time.Second, notify.Send, logger)
-		supervisor.Run("outage-notifier", func(ctx context.Context) error {
-			notifier.Run(ctx, h)
-			return nil
-		})
-	}
+	supervisor.Run("outage-notifier", func(ctx context.Context) error {
+		notifier.Run(ctx, h)
+		return nil
+	})
 
 	if headless {
 		// Under a service manager stdout is the structured log, so skip the
@@ -496,6 +503,11 @@ func main() {
 		}
 		logger.Info("web UI toggled", "enabled", enable)
 		return srv.Running(), nil
+	})
+
+	trayMgr.SetNotify(notifier.Enabled(), func(on bool) error {
+		notifier.SetEnabled(on)
+		return setNotify(on)
 	})
 
 	trayMgr.Run(rootCtx)

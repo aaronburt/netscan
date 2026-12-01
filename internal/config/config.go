@@ -88,14 +88,9 @@ type UpdateConfig struct {
 	Repo           string `json:"repo"`
 }
 
-// NotifyConfig controls the desktop alert for significant outages.
 type NotifyConfig struct {
-	// Enabled turns the alert on or off. The outage warning in the log is
-	// written either way.
-	Enabled bool `json:"enabled"`
-	// MinOutageS is how long, in seconds, an outage must last before the
-	// alert fires. It fires once per outage.
-	MinOutageS int `json:"min_outage_s"`
+	Enabled    bool `json:"enabled"`
+	MinOutageS int  `json:"min_outage_s"`
 }
 
 type Config struct {
@@ -309,5 +304,14 @@ func SetWebUIEnabled(path string, enabled bool) error {
 		return err
 	}
 	cfg.HTTP.Enabled = enabled
+	return SaveConfig(path, cfg)
+}
+
+func SetNotifyEnabled(path string, enabled bool) error {
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		return err
+	}
+	cfg.Notify.Enabled = enabled
 	return SaveConfig(path, cfg)
 }

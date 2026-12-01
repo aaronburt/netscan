@@ -884,6 +884,33 @@ async function togglePause() {
   } catch (_) {}
 }
 
+function renderNotify(on) {
+  const btn = $('notify');
+  btn.hidden = false;
+  btn.setAttribute('aria-pressed', String(on));
+  btn.querySelector('span').textContent = on ? 'Alerts on' : 'Alerts off';
+  btn.title = on ? 'Outage alerts are on. Click to turn them off.' : 'Outage alerts are off. Click to turn them on.';
+}
+
+async function fetchNotify() {
+  try {
+    const res = await fetch('/api/notify');
+    if (res.ok) renderNotify((await res.json()).enabled);
+  } catch (_) {}
+}
+
+async function toggleNotify() {
+  const on = $('notify').getAttribute('aria-pressed') !== 'true';
+  try {
+    const res = await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NetScan-Token': csrfToken, 'Sec-Fetch-Site': 'same-origin' },
+      body: JSON.stringify({ enabled: on })
+    });
+    if (res.ok) renderNotify((await res.json()).enabled);
+  } catch (_) {}
+}
+
 function setupTheme() {
   const root = document.documentElement;
   const saved = localStorage.getItem('netscan-theme');
@@ -1375,6 +1402,8 @@ function init() {
   });
 
   $('pause').addEventListener('click', togglePause);
+  $('notify').addEventListener('click', toggleNotify);
+  fetchNotify();
   $('dr-close').addEventListener('click', () => $('drawer').close());
 
   const chartEl = $('chart');

@@ -8,9 +8,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The toast is raised through PowerShell's WinRT bindings, which every
-// supported Windows version has, so no extra dependency or COM setup is needed.
-// Title and body travel in environment variables, never in the script text.
 const toastScript = `
 $ErrorActionPreference = 'Stop'
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -24,7 +21,6 @@ $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))
 `
 
-// Send shows a Windows toast.
 func Send(title, body string) error {
 	ps, err := exec.LookPath("powershell.exe")
 	if err != nil {

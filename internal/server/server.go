@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/aaronburt/netscan/internal/export"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
+	"github.com/aaronburt/netscan/internal/notify"
 	"github.com/aaronburt/netscan/internal/probe"
 	"github.com/aaronburt/netscan/internal/report"
 	"github.com/aaronburt/netscan/internal/scheduler"
@@ -47,9 +49,12 @@ type Server struct {
 
 	port      int
 	csrfToken string
-	server    *http.Server
-	listener  net.Listener
-	lock      sync.Mutex
+
+	notifier      *notify.Notifier
+	persistNotify func(bool) error
+	server        *http.Server
+	listener      net.Listener
+	lock          sync.Mutex
 
 	// The profile fields are set by SetProfiles. custom mirrors the custom
 	// profiles in config.json and is guarded by lock; profilesMu serialises
@@ -87,6 +92,41 @@ func NewServer(
 		version:     version,
 		csrfToken:   token,
 	}, nil
+}
+
+func (s *Server) SetNotifier(n *notify.Notifier, persist func(bool) error) {
+	s.notifier = n
+	s.persistNotify = persist
+}
+
+func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
+	if s.notifier == nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		var body struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.Enabled == nil {
+			http.Error(w, "expected {\"enabled\": true|false}", http.StatusBadRequest)
+			return
+		}
+		s.notifier.SetEnabled(*body.Enabled)
+		if s.persistNotify != nil {
+			if err := s.persistNotify(*body.Enabled); err != nil {
+				http.Error(w, "could not save the setting: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"enabled": s.notifier.Enabled()})
 }
 
 func (s *Server) Port() int {
@@ -228,6 +268,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/rollups", s.handleRollups)
 	mux.HandleFunc("/api/pause", s.handlePause)
 	mux.HandleFunc("/api/resume", s.handleResume)
+	mux.HandleFunc("/api/notify", s.handleNotify)
 	mux.HandleFunc("/api/export/isp-report.txt", s.handleExportISPReport)
 	mux.HandleFunc("/api/export/report.html", s.handleExportReport)
 	mux.HandleFunc("/api/export/events.csv", s.handleExportEventsCSV)

@@ -146,7 +146,7 @@ Right-click the tray icon and untick **Enable WebUI** to stop serving the dashbo
 
 ### Outage Alerts
 
-When an outage lasts 5 minutes, NetScan alerts you once for that outage. An outage here is the usual rule: at least two of TCP, DNS and HTTP failing together (ICMP alone never counts). Every outage that long writes a `significant outage` warning to the log. The desktop alert depends on where NetScan runs:
+When an outage lasts 5 minutes, NetScan alerts you once for that outage. An outage here is the usual rule: at least two of TCP, DNS and HTTP failing together (ICMP alone never counts). Each alert also writes a `significant outage` warning to the log. Where the desktop alert shows depends on where NetScan runs:
 
 - **Windows**: a toast notification.
 - **Linux with a desktop session**: `notify-send`, when it is installed.
@@ -158,7 +158,7 @@ Change it in `config.json`:
 "notify": { "enabled": true, "min_outage_s": 300 }
 ```
 
-`min_outage_s` cannot go below 30. `enabled: false` turns off the desktop alert only.
+`min_outage_s` cannot go below 30. Setting `enabled` to `false` turns alerts off completely: no desktop alert and no log warning. You can also flip it without editing the file, with the **Alerts** button in the dashboard header or **Settings → Outage alerts** in the tray menu. The choice is saved to `config.json` and takes effect immediately.
 
 ### PDF Report
 

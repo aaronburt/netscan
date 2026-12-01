@@ -16,14 +16,16 @@ import (
 )
 
 type TrayManager struct {
-	port          func() int
-	webUIEnabled  bool
-	onWebUIToggle func(enable bool) (bool, error)
-	hub           *hub.Hub
-	updaterMgr    *updater.Manager
-	onExit        func()
-	onPauseToggle func() bool
-	ready         bool
+	port           func() int
+	webUIEnabled   bool
+	onWebUIToggle  func(enable bool) (bool, error)
+	hub            *hub.Hub
+	updaterMgr     *updater.Manager
+	onExit         func()
+	onPauseToggle  func() bool
+	notifyEnabled  bool
+	onNotifyToggle func(on bool) error
+	ready          bool
 }
 
 func NewTrayManager(port func() int, h *hub.Hub, updaterMgr *updater.Manager, onExit func(), onPauseToggle func() bool) *TrayManager {
@@ -42,6 +44,11 @@ func NewTrayManager(port func() int, h *hub.Hub, updaterMgr *updater.Manager, on
 func (tm *TrayManager) SetWebUI(enabled bool, toggle func(enable bool) (bool, error)) {
 	tm.webUIEnabled = enabled
 	tm.onWebUIToggle = toggle
+}
+
+func (tm *TrayManager) SetNotify(enabled bool, toggle func(on bool) error) {
+	tm.notifyEnabled = enabled
+	tm.onNotifyToggle = toggle
 }
 
 func (tm *TrayManager) dashboardURL(path string) string {
@@ -81,6 +88,7 @@ func (tm *TrayManager) onReady(ctx context.Context) {
 	isAuto := platform.IsAutostartEnabled()
 	mAutostart := mSettings.AddSubMenuItemCheckbox("Start with Windows", "Run automatically at logon", isAuto)
 	mWebUI := mSettings.AddSubMenuItemCheckbox("Enable WebUI", "Serve the browser dashboard", tm.webUIEnabled)
+	mNotify := mSettings.AddSubMenuItemCheckbox("Outage alerts", "Notify when an outage lasts several minutes", tm.notifyEnabled)
 	mOpenFolder := mSettings.AddSubMenuItem("Open Data Folder", "Open logs and database location")
 
 	mUpdate := systray.AddMenuItem("Check for Updates...", "Check GitHub for new NetScan releases")
@@ -193,6 +201,20 @@ func (tm *TrayManager) onReady(ctx context.Context) {
 					mWebUI.Uncheck()
 				}
 				setDashItems(running)
+
+			case <-mNotify.ClickedCh:
+				if tm.onNotifyToggle == nil {
+					continue
+				}
+				want := !mNotify.Checked()
+				if err := tm.onNotifyToggle(want); err != nil {
+					continue
+				}
+				if want {
+					mNotify.Check()
+				} else {
+					mNotify.Uncheck()
+				}
 
 			case <-mOpenFolder.ClickedCh:
 				dataDir := config.DataDir()

@@ -12,7 +12,7 @@ import (
 
 func newTest(t *testing.T) (*Notifier, *[]string) {
 	var got []string
-	n := New(5*time.Minute, func(title, body string) error { got = append(got, body); return nil },
+	n := New(5*time.Minute, true, func(title, body string) error { got = append(got, body); return nil },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return n, &got
 }
@@ -38,7 +38,6 @@ func TestNotifiesOnceWhenOutageCrossesThreshold(t *testing.T) {
 	if len(*got) != 1 {
 		t.Fatalf("want exactly 1 notification, got %d: %v", len(*got), *got)
 	}
-	// A later outage notifies again.
 	ev2 := &detector.Event{ID: 8, Kind: detector.EventKindOutage, StartMS: 9_000_000}
 	n.Handle(snap(ev2, 5*time.Minute))
 	if len(*got) != 2 {
@@ -72,5 +71,20 @@ func TestRound(t *testing.T) {
 		if got := Round(in); got != want {
 			t.Errorf("%v: got %q want %q", in, got, want)
 		}
+	}
+}
+
+func TestDisabledSendsNothingAndResumes(t *testing.T) {
+	n, got := newTest(t)
+	n.SetEnabled(false)
+	ev := &detector.Event{ID: 1, Kind: detector.EventKindOutage, StartMS: 1_000_000}
+	n.Handle(snap(ev, 10*time.Minute))
+	if len(*got) != 0 {
+		t.Fatalf("notified while disabled: %v", *got)
+	}
+	n.SetEnabled(true)
+	n.Handle(snap(ev, 10*time.Minute))
+	if len(*got) != 1 {
+		t.Fatalf("not notified after re-enable: %d", len(*got))
 	}
 }
