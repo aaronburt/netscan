@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -184,6 +185,10 @@ func (m *Manager) Apply(ctx context.Context) error {
 	if !m.canApply {
 		m.mu.Unlock()
 		return errors.New("the install directory is not writable; update manually from the release page")
+	}
+	if m.latestRelease.VerifyError != "" {
+		m.mu.Unlock()
+		return fmt.Errorf("refusing to install %s: %s", m.latestRelease.Version, m.latestRelease.VerifyError)
 	}
 
 	m.state = StateDownloading

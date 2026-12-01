@@ -43,6 +43,8 @@ type Release struct {
 	AssetSize    int64          `json:"asset_size"`
 	ChecksumURL  string         `json:"checksum_url,omitempty"`
 	ExpectedHash string         `json:"expected_hash,omitempty"`
+	Signed       bool           `json:"signed"`
+	VerifyError  string         `json:"verify_error,omitempty"`
 }
 
 type CheckResult struct {
@@ -306,12 +308,40 @@ func FetchLatestRelease(ctx context.Context, client *http.Client, repo string) (
 		if csAsset, csOk := FindChecksumAsset(rel.Assets, best.Name); csOk {
 			rel.ChecksumURL = csAsset.DownloadURL
 			if csContent, err := FetchChecksumContent(ctx, client, csAsset.DownloadURL); err == nil {
-				rel.ExpectedHash = ParseExpectedChecksum(csContent, best.Name)
+				if verr := verifyChecksumFile(ctx, client, &rel, csAsset, csContent); verr != nil {
+					rel.VerifyError = verr.Error()
+				} else {
+					rel.ExpectedHash = ParseExpectedChecksum(csContent, best.Name)
+				}
 			}
+		} else if SigningRequired() {
+			rel.VerifyError = ErrUnsigned.Error() + ": no checksums file"
 		}
 	}
 
 	return &rel, nil
+}
+
+func verifyChecksumFile(ctx context.Context, client *http.Client, rel *Release, csAsset ReleaseAsset, content string) error {
+	sigAsset, ok := FindSignatureAsset(rel.Assets, csAsset.Name)
+	if !ok {
+		if SigningRequired() {
+			return fmt.Errorf("%w: %s%s is missing", ErrUnsigned, csAsset.Name, SignatureSuffix)
+		}
+		return nil
+	}
+	if !SigningRequired() {
+		return nil
+	}
+	sig, err := FetchChecksumContent(ctx, client, sigAsset.DownloadURL)
+	if err != nil {
+		return fmt.Errorf("could not fetch the release signature: %w", err)
+	}
+	if err := VerifySignature(releaseKeys, []byte(content), sig); err != nil {
+		return err
+	}
+	rel.Signed = true
+	return nil
 }
 
 func CheckForUpdate(ctx context.Context, client *http.Client, repo string, currentVersion string) (*CheckResult, error) {

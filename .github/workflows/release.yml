@@ -185,10 +185,27 @@ jobs:
             netscan-linux-amd64.tar.gz netscan-linux-arm64.tar.gz > checksums.txt
           cat checksums.txt
 
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          path: src
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Sign checksums
+        working-directory: src
+        env:
+          NETSCAN_SIGNING_KEY: ${{ secrets.NETSCAN_SIGNING_KEY }}
+        run: go run ./cmd/signtool sign ../assets/checksums.txt
+
       - name: Publish release
         working-directory: assets
         run: |
           files="netscan.exe updater.exe netscan-windows-amd64.zip netscan-installer.exe netscan-linux-amd64.tar.gz netscan-linux-arm64.tar.gz checksums.txt"
+          if [ -f checksums.txt.sig ]; then files="$files checksums.txt.sig"; fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" $files --clobber --repo "${{ github.repository }}"
           else
