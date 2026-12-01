@@ -104,6 +104,7 @@ func GenerateISPReport(
 
 			b.WriteString(fmt.Sprintf("%-24s %-12s %-10s %-12s %-10s\n",
 				startStr, durStr, string(e.Classification), gwStr, uncertStr))
+			writeOutageNote(&b, e)
 		}
 		b.WriteString("\nNote: Gateway OK indicates local Wi-Fi / Ethernet router remained responsive\n")
 		b.WriteString("during the drop, demonstrating failure occurred upstream on the ISP link.\n\n")
@@ -122,6 +123,7 @@ func GenerateISPReport(
 			}
 			b.WriteString(fmt.Sprintf("- %s: %s (%s, Gateway reachable: %.1f%%)\n",
 				startStr, durStr, string(e.Classification), e.GatewayOKPct))
+			writeOutageNote(&b, e)
 		}
 		b.WriteString("\n")
 	}
@@ -166,6 +168,12 @@ func GenerateISPReport(
 
 	_, err := w.Write([]byte(b.String()))
 	return err
+}
+
+func writeOutageNote(b *strings.Builder, e detector.Event) {
+	if e.Kind == detector.EventKindOutage && e.Note != "" {
+		fmt.Fprintf(b, "  Your note: %s\n", strings.Join(strings.Fields(e.Note), " "))
+	}
 }
 
 // writeProfileUse lists the profiles in force during the period, with their

@@ -3,15 +3,17 @@
 
 {{define "close"}}</div><div class="foot"><span>NetScan {{.R.VersionText}} &middot; generated {{.R.GeneratedShort}} &middot; times shown as {{.R.Zone}}</span><span>Page {{.N}} of {{.R.TotalPages}}</span></div></section></div>{{end}}
 
+{{define "outagenote"}}{{with .Note}}<tr><td class="outage-note" colspan="12"><strong>Your note</strong> &middot; {{.}}</td></tr>{{end}}{{end}}
+
 {{define "isptable"}}<table class="t log fixed"><caption>{{.Caption}}</caption><colgroup><col style="width:36px"><col style="width:122px"><col style="width:84px"><col style="width:30px"><col style="width:30px"><col style="width:30px"><col style="width:30px"><col style="width:30px"><col style="width:124px"><col style="width:68px"><col style="width:44px"><col></colgroup>
 <thead><tr class="g"><th colspan="3"></th><th colspan="5" class="grp">Checks that failed</th><th colspan="4"></th></tr>
 <tr><th>ID</th><th>Started</th><th class="r">Lasted</th><th class="c dc">ISP</th><th class="c dc">Ping</th><th class="c dc">TCP</th><th class="c dc">DNS</th><th class="c dc">HTTP</th><th>Cause</th><th class="r">Router<br>answered</th><th class="r">Start<br>&plusmn;</th><th>Profile</th></tr></thead>
-<tbody>{{range .Rows}}<tr><td class="id">{{.ID}}</td><td>{{$.R.WhenCell .StartMS}}</td><td class="r">{{lasted .}}</td>{{checks . false}}<td>{{causePill .Cause}}</td>{{routerCell .}}<td class="r">{{uncert .}}</td><td>{{$.R.ProfCell .}}</td></tr>{{end}}</tbody></table>{{end}}
+<tbody>{{range .Rows}}<tr><td class="id">{{.ID}}</td><td>{{$.R.WhenCell .StartMS}}</td><td class="r">{{lasted .}}</td>{{checks . false}}<td>{{causePill .Cause}}</td>{{routerCell .}}<td class="r">{{uncert .}}</td><td>{{$.R.ProfCell .}}</td></tr>{{template "outagenote" .}}{{end}}</tbody></table>{{end}}
 
 {{define "localtable"}}<table class="t log fixed"><caption>{{.Caption}}</caption><colgroup><col style="width:36px"><col style="width:122px"><col style="width:84px"><col style="width:27px"><col style="width:41px"><col style="width:27px"><col style="width:27px"><col style="width:27px"><col style="width:27px"><col style="width:27px"><col><col style="width:72px"></colgroup>
 <thead><tr class="g"><th colspan="3"></th><th colspan="7" class="grp">Checks that failed</th><th colspan="2"></th></tr>
 <tr><th>ID</th><th>Started</th><th class="r">Lasted</th><th class="c dc">Link</th><th class="c dc">Router</th><th class="c dc">ISP</th><th class="c dc">Ping</th><th class="c dc">TCP</th><th class="c dc">DNS</th><th class="c dc">HTTP</th><th>Why it counts as local</th><th>Profile</th></tr></thead>
-<tbody>{{range .Rows}}<tr><td class="id">{{.ID}}</td><td>{{$.R.WhenCell .StartMS}}</td><td class="r">{{lasted .}}</td>{{checks . true}}<td class="wrap why">{{.Why}}</td><td>{{$.R.ProfCell .}}</td></tr>{{end}}</tbody></table>{{end}}
+<tbody>{{range .Rows}}<tr><td class="id">{{.ID}}</td><td>{{$.R.WhenCell .StartMS}}</td><td class="r">{{lasted .}}</td>{{checks . true}}<td class="wrap why">{{.Why}}</td><td>{{$.R.ProfCell .}}</td></tr>{{template "outagenote" .}}{{end}}</tbody></table>{{end}}
 
 {{define "p1"}}{{template "open" (pg . 1 "Summary" true)}}
 <header class="mast">

@@ -256,6 +256,7 @@ table.t.fixed { table-layout: fixed; }
 .t th.grp { text-align: center; border-bottom: 1px solid var(--line); padding: 5px 0 3px; letter-spacing: .04em; }
 .log td { height: 22px; padding-top: 2px; padding-bottom: 2px; }
 .log td.why { font-size: 10px; color: var(--ink-2); line-height: 1.3; }
+.log td.outage-note { color: var(--ink-2); overflow-wrap: anywhere; }
 .when { display: inline-flex; gap: 6px; align-items: baseline; line-height: 1.2; }
 .when small { font-size: 9.5px; color: var(--ink-3); }
 .when b { font: 500 10px var(--font-mono); }

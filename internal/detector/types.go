@@ -117,6 +117,7 @@ type Event struct {
 	GatewayOKPct   float64        `json:"gateway_ok_pct"`
 	ISPHopOKPct    float64        `json:"isp_hop_ok_pct"`
 	ContextJSON    string         `json:"context,omitempty"`
+	Note           string         `json:"-"`
 	ProfileID      int64          `json:"profile_id,omitempty"` // profile_log row the event started under; 0 if none was recorded
 }
 

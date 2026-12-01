@@ -22,7 +22,8 @@ const (
 	tableHeadH  = 50.0  // the two-line table heading
 	logRowH     = 22.0  // one row of the outage tables
 	localRowH   = 30.0  // one row of the local events table, which can wrap
-	emptyRowH   = 40.0  // the line that says a section is empty
+	noteRowH    = 150.0
+	emptyRowH   = 40.0 // the line that says a section is empty
 	blockGap    = 12.0
 	minTableRow = 3 // a table is not started unless this many rows fit
 )
@@ -113,19 +114,34 @@ func (r *Report) planLog() {
 			continue
 		}
 
-		rowH := logRowH
+		baseRowH := logRowH
 		if s.kind == "local" {
-			rowH = localRowH
+			baseRowH = localRowH
+		}
+		rowHeight := func(row Outage) float64 {
+			if row.Note != "" {
+				return baseRowH + noteRowH
+			}
+			return baseRowH
 		}
 		rows := s.rows
 		for first := true; len(rows) > 0; first = false {
 			head := secHeadH + tableHeadH
-			if used+head+float64(min(len(rows), minTableRow))*rowH > pageBudget {
+			minHeight := head
+			for _, row := range rows[:min(len(rows), minTableRow)] {
+				minHeight += rowHeight(row)
+			}
+			if used+minHeight > pageBudget {
 				next()
 			}
-			k := min(len(rows), int((pageBudget-used-head)/rowH))
+			used += head
+			k := 0
+			for k < len(rows) && used+rowHeight(rows[k]) <= pageBudget {
+				used += rowHeight(rows[k])
+				k++
+			}
 			cur.Sections = append(cur.Sections, LogSection{Kind: s.kind, Title: s.title, Note: s.note, Rows: rows[:k], Continued: !first})
-			used += head + float64(k)*rowH + blockGap
+			used += blockGap
 			rows = rows[k:]
 			if len(rows) > 0 {
 				next()

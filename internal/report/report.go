@@ -81,11 +81,12 @@ type Network struct {
 
 // Options say what to report on.
 type Options struct {
-	Period   Period         // empty means seven days
-	Now      time.Time      // the end of the period; zero means the current time
-	Location *time.Location // where days start and hours fall; nil means the local zone
-	Version  string
-	Network  Network
+	Period       Period         // empty means seven days
+	Now          time.Time      // the end of the period; zero means the current time
+	Location     *time.Location // where days start and hours fall; nil means the local zone
+	Version      string
+	Network      Network
+	IncludeNotes bool
 }
 
 // maxEvents caps how many events one report reads, so a runaway database
@@ -189,7 +190,7 @@ func Build(src Source, opts Options) (*Report, error) {
 	}
 	fromMS, toMS := r.From.UnixMilli(), r.To.UnixMilli()
 
-	events, truncated, err := loadEvents(src, fromMS, toMS)
+	events, truncated, err := loadEvents(src, fromMS, toMS, opts.IncludeNotes)
 	if err != nil {
 		return nil, fmt.Errorf("read events: %w", err)
 	}
@@ -217,7 +218,7 @@ func Build(src Source, opts Options) (*Report, error) {
 		return nil, fmt.Errorf("read rollups: %w", err)
 	}
 
-	r.sortEvents(events, profiles)
+	r.sortEvents(events, profiles, opts.IncludeNotes)
 	r.buildTimeline(sys, profiles)
 	agg.finish(r)
 	r.buildFigures()
@@ -227,11 +228,11 @@ func Build(src Source, opts Options) (*Report, error) {
 }
 
 // loadEvents reads every event in the period, a page at a time, up to maxEvents.
-func loadEvents(src Source, fromMS, toMS int64) ([]detector.Event, bool, error) {
+func loadEvents(src Source, fromMS, toMS int64, includeNotes bool) ([]detector.Event, bool, error) {
 	const page = 1000
 	var all []detector.Event
 	for offset := 0; ; offset += page {
-		got, err := src.QueryEvents(store.EventFilter{FromMS: fromMS, ToMS: toMS, Limit: page, Offset: offset})
+		got, err := src.QueryEvents(store.EventFilter{FromMS: fromMS, ToMS: toMS, Limit: page, Offset: offset, IncludeNotes: includeNotes})
 		if err != nil {
 			return nil, false, err
 		}

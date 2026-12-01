@@ -184,6 +184,17 @@
     <div class="dlg-b" id="dr-body"></div>
   </dialog>
 
+  <template id="outage-note-template">
+    <form class="outage-note">
+      <label for="outage-note-input"><b>Incident note</b></label>
+      <textarea id="outage-note-input" rows="3" maxlength="280" placeholder="What did you notice during the outage?"></textarea>
+      <div class="outage-note-actions">
+        <button class="btn" type="submit">Save note</button>
+        <span role="status"></span>
+      </div>
+    </form>
+  </template>
+
   <dialog id="export" class="modal" closedby="any" aria-labelledby="ex-title">
     <div class="dlg-h">
       <div>
@@ -244,6 +255,10 @@
           <span><b>Minute Rollups (JSON)</b><small>1-minute aggregated RTT, p50, p95, and loss time-series</small></span>
         </label>
       </fieldset>
+      <label class="opt" id="ex-notes-option">
+        <input type="checkbox" id="ex-notes" checked>
+        <span>Include incident notes</span>
+      </label>
       <p class="note" id="ex-note" hidden></p>
       <div class="dlg-f">
         <button class="btn" id="ex-cancel" type="button">Cancel</button>

@@ -601,6 +601,18 @@ func computeRollupMetrics(rtts []int64) (int64, int64, int64, int64, int64) {
 	return minUS, p50US, p95US, maxUS, jitterUS
 }
 
+func (w *StoreWriter) UpdateOutageNote(ctx context.Context, id int64, note string) error {
+	result, err := w.db.ExecContext(ctx, `UPDATE events SET note = ? WHERE id = ? AND kind = ?;`, note, id, detector.EventKindOutage)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return sql.ErrNoRows
+	}
+	return err
+}
+
 func (w *StoreWriter) writeEventTx(tx *sql.Tx, e detector.Event) error {
 	query := `INSERT INTO events (
 		id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, end_uncert_ms,

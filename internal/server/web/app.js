@@ -537,19 +537,57 @@ function renderLog() {
   renderProfileBanner();
 }
 
+function showOutageNote(body, id, note) {
+  const form = $('outage-note-template').content.firstElementChild.cloneNode(true);
+  const input = form.querySelector('textarea');
+  const button = form.querySelector('button');
+  const status = form.querySelector('[role="status"]');
+  input.value = note || '';
+  input.addEventListener('input', () => { status.textContent = ''; });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    input.readOnly = true;
+    status.textContent = 'Saving…';
+    try {
+      const res = await fetch('/api/events/' + id, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-NetScan-Token': csrfToken },
+        body: JSON.stringify({ note: input.value })
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const saved = await res.json();
+      input.value = saved.note;
+      status.textContent = saved.note ? 'Note saved.' : 'Note cleared.';
+    } catch (err) {
+      status.textContent = 'Could not save. ' + err.message;
+    } finally {
+      button.disabled = false;
+      input.readOnly = false;
+    }
+  });
+  body.append(form);
+}
+
+let drawerRequest = 0;
 async function openDrawer(id) {
   if (!id) return;
   const dlg = $('drawer');
   if (!dlg) return;
+  const request = ++drawerRequest;
+  const body = $('dr-body');
 
   $('dr-title').textContent = 'Loading event telemetry...';
   $('dr-sub').textContent = 'Fetching details...';
-  $('dr-body').innerHTML = '<div class="empty">Loading...</div>';
+  body.innerHTML = '<div class="empty">Loading...</div>';
   if (!dlg.open) dlg.showModal();
 
   try {
     const res = await fetch('/api/events/' + id);
+    if (!res.ok) throw new Error(await res.text());
     const detail = await res.json();
+    if (request !== drawerRequest) return;
     const ev = detail.event;
     const samples = detail.samples || [];
 
@@ -586,11 +624,12 @@ async function openDrawer(id) {
     const kv = '<dl class="kv"><div><dt>Length</dt><dd>' + fmtDur(norm.dur) + '</dd></div><div><dt>Router</dt><dd>' + routerText + '</dd></div><div><dt>Samples</dt><dd>' + samples.length + '</dd></div></dl>';
     const proofHTML = '<div class="proof ' + proof[0] + '">' + proof[1].replace('<svg', '<svg width="16" height="16"') + '<span>' + proof[2] + '</span></div>';
 
+    body.innerHTML = proofHTML + kv;
+    if (ev.kind === 'outage') showOutageNote(body, id, detail.note);
     if (!samples.length) {
       // Raw samples age out after a while. Say so rather than drawing a
       // made-up timeline.
-      $('dr-body').innerHTML = proofHTML + kv +
-        '<div class="empty">No probe samples are stored for this drop any more, so there is no per-probe timeline to show.</div>';
+      body.insertAdjacentHTML('beforeend', '<div class="empty">No probe samples are stored for this drop any more, so there is no per-probe timeline to show.</div>');
       return;
     }
 
@@ -645,12 +684,11 @@ async function openDrawer(id) {
       logLines.push('<span class="muted">No samples in the 5 s around the drop.</span>');
     }
 
-    $('dr-body').innerHTML =
-      proofHTML + kv +
+    body.insertAdjacentHTML('beforeend',
       '<div><h4>15 s before, during and 15 s after</h4><div class="scroll-x"><svg class="plot" style="min-width:560px" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Each probe result around the drop">' + s + '</svg></div></div>' +
-      '<div><h4>Probe log</h4><pre class="log">' + logLines.join('\n') + '</pre></div>';
+      '<div><h4>Probe log</h4><pre class="log">' + logLines.join('\n') + '</pre></div>');
   } catch (err) {
-    $('dr-body').innerHTML = '<div class="empty">Failed to load event details: ' + esc(err.message) + '</div>';
+    if (request === drawerRequest) body.innerHTML = '<div class="empty">Failed to load event details: ' + esc(err.message) + '</div>';
   }
 }
 
@@ -967,6 +1005,7 @@ function setupExport() {
     const isReport = fmt === 'report';
     $('ex-period').hidden = !isReport;
     $('ex-scope').hidden = isReport;
+    $('ex-notes-option').hidden = !isReport && fmt !== 'isp';
     $('ex-go').textContent = isReport ? 'Open report' : 'Download';
   };
   document.querySelectorAll('input[name="fmt"]').forEach(el => el.addEventListener('change', syncFormat));
@@ -985,6 +1024,9 @@ function setupExport() {
     else if (fmt === 'csv_samples') url = '/api/export/samples.csv';
     else if (fmt === 'json') url = '/api/export/rollups.json';
 
+    if ((fmt === 'report' || fmt === 'isp') && $('ex-notes').checked) {
+      url += (fmt === 'report' ? '&' : '?') + 'notes=1';
+    }
     window.open(url, '_blank');
     dlg.close();
   });

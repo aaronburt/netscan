@@ -190,11 +190,14 @@ func TestSchemaUpgradesAVersionOneDatabase(t *testing.T) {
 	}
 
 	var version string
-	if err := db.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version';`).Scan(&version); err != nil || version != "2" {
-		t.Fatalf("schema_version = %q, %v; want 2", version, err)
+	if err := db.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version';`).Scan(&version); err != nil || version != store.SchemaVersion {
+		t.Fatalf("schema_version = %q, %v; want %s", version, err, store.SchemaVersion)
 	}
 
 	reader := store.NewStoreReader(db)
+	if detail, err := reader.QueryEventByID(1); err != nil || detail.Note != "" {
+		t.Fatalf("old event detail after upgrade = %+v, %v; want no note", detail, err)
+	}
 	events, err := reader.QueryEvents(store.EventFilter{})
 	if err != nil {
 		t.Fatal(err)
