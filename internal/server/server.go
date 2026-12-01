@@ -51,6 +51,7 @@ type Server struct {
 	csrfToken string
 
 	notifier      *notify.Notifier
+	backups       *store.Backups
 	persistNotify func(bool) error
 	server        *http.Server
 	listener      net.Listener
@@ -280,6 +281,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/update/apply", s.handleUpdateApply)
 	mux.HandleFunc("/api/update/restart", s.handleUpdateRestart)
 	mux.HandleFunc("/api/history/reset", s.handleResetHistory)
+	mux.HandleFunc("/api/backups", s.handleBackups)
 	mux.HandleFunc("/api/profiles/history", s.handleProfileHistory)
 	mux.HandleFunc("/api/profiles", s.handleProfiles)
 	mux.HandleFunc("/api/profiles/validate", s.handleProfilesValidate)
@@ -292,6 +294,13 @@ func (s *Server) handleResetHistory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+
+	if s.backups != nil {
+		if _, err := s.backups.Create("pre-reset"); err != nil {
+			http.Error(w, fmt.Sprintf("Could not back up history before reset, nothing was changed: %v", err), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	if s.storeWriter != nil {

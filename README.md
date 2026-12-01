@@ -183,7 +183,35 @@ Alerts are set in `config.json`:
 
 `min_outage_s` can't go below 30. Setting `enabled` to `false` turns alerts off completely, including the log warning. The **Alerts** button in the dashboard and **Settings → Outage alerts** in the tray menu change the same setting.
 
-The report is also served at `http://127.0.0.1:9095/api/export/report.html?period=24h|7d|30d` (add `&download=1` to save it as one HTML file). It uses the same history as the dashboard: one-minute summaries are kept for 30 days and drops for 90. Latency figures for a whole period are estimated from those summaries, and packet coverage shows as "Not recorded" because it isn't tracked yet.
+The report is also served at `http://127.0.0.1:9095/api/export/report.html?period=24h|7d|30d` (add `&download=1` to save it as one HTML file). It uses the same history as the dashboard: one-minute summaries are kept for 30 days and drops for 90. Latency figures for a whole period are estimated from those summaries. Coverage is the share of the period NetScan was running, counted from when it began recording that.
+
+</details>
+
+<details>
+<summary><b>Backups</b></summary>
+
+NetScan copies its database to a `backups` folder once a day, and again right before a self-update or a history reset. It keeps the newest 7 copies.
+
+| Install | Backup folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\NetScan\backups` |
+| Linux service | `/var/lib/netscan/backups` |
+| Linux, run by hand | `~/.local/share/netscan/backups` |
+| Docker | `/data/backups`, inside the `netscan-data` volume |
+
+Each copy is about the size of `netscan.db`, roughly 25 MB with the Standard profile, so 7 copies take about 175 MB.
+
+If the database is damaged when NetScan starts, it moves it aside as `netscan.db.corrupt-<time>` and restores the newest backup that passes a check. If none works, it starts with an empty database.
+
+Change the folder, the number kept or how often backups run in `config.json`:
+
+```json
+"backup": { "enabled": true, "dir": "", "keep": 7, "interval_hours": 24 }
+```
+
+An empty `dir` means the default folder. A relative `dir` is taken from the data folder. Pointing it at another drive also protects against the disk failing. `GET /api/backups` lists the backups and `POST /api/backups` makes one now.
+
+To restore by hand, stop NetScan, copy a backup over `netscan.db`, delete `netscan.db-wal` and `netscan.db-shm` if they exist, and start it again.
 
 </details>
 
