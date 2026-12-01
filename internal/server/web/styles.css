@@ -361,6 +361,14 @@ section{
   line-height:1.45;
 }
 
+.band-l p.health-warn{
+  margin-top:8px;
+  padding:6px 10px;
+  border-radius:6px;
+  color:var(--warn);
+  background:var(--warn-soft);
+}
+
 .band-l p strong{
   color:var(--ink);
   font-weight:600;

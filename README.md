@@ -178,12 +178,36 @@ A failed check is retried straight away against another target of the same kind,
 Alerts are set in `config.json`:
 
 ```json
-"notify": { "enabled": true, "min_outage_s": 300 }
+"notify": { "enabled": true, "min_outage_s": 300, "health_alerts": true, "health_after_s": 300 }
 ```
 
-`min_outage_s` can't go below 30. Setting `enabled` to `false` turns alerts off completely, including the log warning. The **Alerts** button in the dashboard and **Settings → Outage alerts** in the tray menu change the same setting.
+`min_outage_s` can't go below 30. `health_alerts` turns the alerts about NetScan's own problems on or off, and `health_after_s` (at least 60) is how long a problem must last before you hear about it. Setting `enabled` to `false` turns alerts off completely, including the log warning. The **Alerts** button in the dashboard and **Settings → Outage alerts** in the tray menu change the same setting.
 
 The report is also served at `http://127.0.0.1:9095/api/export/report.html?period=24h|7d|30d` (add `&download=1` to save it as one HTML file). It uses the same history as the dashboard: one-minute summaries are kept for 30 days and drops for 90. Latency figures for a whole period are estimated from those summaries. Coverage is the share of the period NetScan was running, counted from when it began recording that.
+
+</details>
+
+<details>
+<summary><b>Health check and watchdog</b></summary>
+
+`http://127.0.0.1:9095/healthz` says whether NetScan is actually working, not just running. It answers `200` when every check passes and `503` when one fails:
+
+| Check | Fails when |
+|---|---|
+| `probes` | no check result has arrived for 3 minutes (paused counts as fine) |
+| `database` | a simple query against `netscan.db` fails or takes over 3 seconds |
+| `writes` | saving to the database failed in the last 5 minutes |
+| `dropped_samples` | results were dropped because saving fell behind, in the last 5 minutes |
+| `disk` | free space where the database lives is below `retention.min_free_disk_mb` (default 1024 MB) |
+| `database_size` | `netscan.db` and its WAL are above `retention.max_db_mb` (default 500 MB) |
+
+`netscan -healthcheck` asks the running copy and exits `0` when healthy and `1` when not, printing what failed.
+
+- **Linux service:** the unit runs as `Type=notify` with `WatchdogSec=300`. NetScan feeds the watchdog only while probes and the database work, so systemd restarts it after about 5 minutes of either failing. Low disk or a big database don't cause restarts, since a restart wouldn't fix them. Re-run `install.sh` to get the new unit; the old one keeps working without the watchdog.
+- **Docker:** the image's `HEALTHCHECK` runs `netscan -healthcheck` every minute, so `docker ps` shows `unhealthy` when a check fails. Docker doesn't restart unhealthy containers by itself.
+- **Uptime tools:** point Uptime Kuma or similar at `/healthz` and alert on anything but `200`.
+
+While a check fails, the dashboard shows a warning under the status line. If it keeps failing for 5 minutes, NetScan sends a **NetScan needs attention** alert, the same way as drop alerts, and **NetScan is working again** when it clears.
 
 </details>
 

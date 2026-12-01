@@ -5,10 +5,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
 ExecStart=/opt/netscan/netscan
 Restart=always
 RestartSec=5
+WatchdogSec=300
 
 # Dedicated unprivileged user. State lives in /var/lib/netscan (STATE_DIRECTORY)
 # and the single-instance lock in /run/netscan (RUNTIME_DIRECTORY).

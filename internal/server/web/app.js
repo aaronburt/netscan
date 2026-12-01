@@ -696,6 +696,32 @@ async function fetchTargets() {
   } catch (_) {}
 }
 
+const HEALTH_NAMES = {
+  probes: 'Probing has stalled',
+  database: 'The database is not answering',
+  writes: 'Saving results is failing',
+  dropped_samples: 'Results are being dropped',
+  disk: 'Disk space is low',
+  database_size: 'The database is over its size limit',
+};
+
+async function fetchHealth() {
+  const el = $('health-text');
+  if (!el) return;
+  try {
+    const res = await fetch('/healthz', { cache: 'no-store' });
+    const data = await res.json();
+    const bad = (data.checks || []).filter(c => !c.ok);
+    if (!bad.length) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    el.textContent = 'NetScan itself has a problem: ' + bad.map(c => (HEALTH_NAMES[c.name] || c.name) + (c.detail ? ' (' + c.detail + ')' : '')).join('; ') + '.';
+    el.hidden = false;
+  } catch (_) {}
+}
+
 async function fetchStatus() {
   try {
     const res = await fetch('/api/status');
@@ -1521,6 +1547,8 @@ function init() {
   fetchRecentSamples();
   connectSSE();
   checkUpdateStatus();
+  fetchHealth();
+  setInterval(fetchHealth, 30000);
 
   setInterval(() => {
     if (!paused) {

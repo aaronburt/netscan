@@ -15,6 +15,7 @@ import (
 
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
+	"github.com/aaronburt/netscan/internal/health"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
 	"github.com/aaronburt/netscan/internal/notify"
@@ -400,5 +401,29 @@ func TestNotifyEndpoint(t *testing.T) {
 	}
 	if len(saved) != 2 || saved[0] || !saved[1] {
 		t.Fatalf("persist calls: %v", saved)
+	}
+}
+
+func TestHealthzReportsUnhealthy(t *testing.T) {
+	srv, baseURL := setupTestServer(t)
+	defer srv.Stop()
+	srv.SetHealth(health.New(health.Options{
+		Paused: func() bool { return true },
+		PingDB: func(context.Context) error { return fmt.Errorf("database is locked") },
+	}))
+	res, err := http.Get(baseURL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("want 503, got %d", res.StatusCode)
+	}
+	var rep health.Report
+	if err := json.NewDecoder(res.Body).Decode(&rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.App != "netscan" || rep.Healthy() {
+		t.Fatalf("unexpected report %+v", rep)
 	}
 }

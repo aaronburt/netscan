@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"github.com/aaronburt/netscan/internal/app"
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
+	"github.com/aaronburt/netscan/internal/health"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
 	"github.com/aaronburt/netscan/internal/notify"
@@ -48,7 +50,12 @@ func main() {
 	resetFlag := flag.Bool("reset", false, "reset all timeline history and exit")
 	headlessFlag := flag.Bool("headless", false, "run without system tray in console mode")
 	configFlag := flag.String("config", "", "path to custom configuration file")
+	healthcheckFlag := flag.Bool("healthcheck", false, "ask the running instance if it is healthy, exit 0 if so")
 	flag.Parse()
+
+	if *healthcheckFlag {
+		os.Exit(runHealthcheck(*configFlag, os.Stdout))
+	}
 
 	service := app.UnderSystemd(os.Getenv)
 	headless := *headlessFlag || app.ShouldRunHeadless(runtime.GOOS, os.Getenv)
@@ -235,6 +242,20 @@ func main() {
 
 	storeWriter := store.NewStoreWriter(db, cfg)
 	storeReader := store.NewStoreReader(db)
+	var pausedFn func() bool
+	healthMon := health.New(health.Options{
+		Version:     version,
+		Paused:      func() bool { return pausedFn != nil && pausedFn() },
+		WriterStats: storeWriter.Stats,
+		PingDB: func(ctx context.Context) error {
+			var one int
+			return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+		},
+		Extra: []func() health.Check{
+			health.DiskCheck(filepath.Dir(dbPath), uint64(cfg.Retention.MinFreeDiskMB)<<20, platform.FreeDiskBytes),
+			health.DBSizeCheck(dbPath, int64(cfg.Retention.MaxDBMB)<<20),
+		},
+	})
 	backups := store.NewBackups(db, cfg.BackupDir(), cfg.Backup.Keep, logger)
 
 	startedAt := time.Now().UTC()
@@ -319,6 +340,8 @@ func main() {
 		return nil
 	}
 	srv.SetNotifier(notifier, setNotify)
+	srv.SetHealth(healthMon)
+	pausedFn = sched.IsPaused
 	srv.SetBackups(backups)
 	reloadProfilesOnSignal(logger, srv.ReloadProfiles)
 	if cfg.HTTP.Enabled {
@@ -400,6 +423,7 @@ func main() {
 				return nil
 
 			case res := <-probeOutCh:
+				healthMon.NoteProbe(time.Now())
 				annotated, created, closed := det.ProcessProbe(res)
 				storeWriter.QueueSample(annotated)
 				if created != nil {
@@ -443,6 +467,45 @@ func main() {
 			}
 		}
 	})
+
+	watchdog := health.WatchdogInterval()
+	healthEvery := 30 * time.Second
+	if watchdog > 0 && watchdog/3 < healthEvery {
+		healthEvery = watchdog / 3
+	}
+	var healthAlerts *notify.HealthAlerts
+	if cfg.Notify.HealthAlerts {
+		healthAlerts = notify.NewHealthAlerts(notifier, time.Duration(cfg.Notify.HealthAfterS)*time.Second)
+	}
+	supervisor.Run("health", func(ctx context.Context) error {
+		wasHealthy := true
+		return healthMon.Run(ctx, healthEvery, func(r health.Report) {
+			healthy := r.Healthy()
+			if healthy != wasHealthy {
+				if healthy {
+					logger.Info("health check passing again")
+				} else {
+					var failing []string
+					for _, c := range r.Checks {
+						if !c.OK {
+							failing = append(failing, c.Name+": "+c.Detail)
+						}
+					}
+					logger.Warn("health check failing", "checks", strings.Join(failing, "; "))
+				}
+				wasHealthy = healthy
+			}
+			if healthAlerts != nil {
+				healthAlerts.Observe(r, time.Now())
+			}
+			if r.Alive() && watchdog > 0 {
+				_, _ = health.SdNotify("WATCHDOG=1")
+			}
+		})
+	})
+	if _, err := health.SdNotify("READY=1"); err != nil {
+		logger.Warn("could not tell systemd that NetScan is ready", "error", err)
+	}
 
 	if cfg.Backup.Enabled {
 		supervisor.Run("backups", func(ctx context.Context) error {
