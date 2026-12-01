@@ -144,6 +144,22 @@ Open the dashboard in your browser:
 
 Right-click the tray icon and untick **Enable WebUI** to stop serving the dashboard. It takes effect immediately, is remembered across restarts (`"http": {"enabled": false}` in `config.json`), and probing and recording carry on as before. The dashboard-related tray items are greyed out while it is off.
 
+### Outage Alerts
+
+When an outage lasts 5 minutes, NetScan alerts you once for that outage. An outage here is the usual rule: at least two of TCP, DNS and HTTP failing together (ICMP alone never counts). Every outage that long writes a `significant outage` warning to the log. The desktop alert depends on where NetScan runs:
+
+- **Windows**: a toast notification.
+- **Linux with a desktop session**: `notify-send`, when it is installed.
+- **Linux service or Docker**: no desktop to alert, so the log warning is the alert. Watch it with `journalctl -u netscan` or `docker logs`.
+
+Change it in `config.json`:
+
+```json
+"notify": { "enabled": true, "min_outage_s": 300 }
+```
+
+`min_outage_s` cannot go below 30. `enabled: false` turns off the desktop alert only.
+
 ### PDF Report
 
 **Export → Full report (PDF)** in the dashboard opens a printable report in a new tab, for the last 24 hours, 7 days or 30 days. It has a summary, a timeline and heatmap of the outages, what caused them, speed and latency charts, the full outage log, which profile was running, and a plain description of how outages are decided. Use the **Print or save as PDF** button (or your browser's print command) and choose **Save as PDF**; the page is laid out as A4 sheets with the page breaks already placed. **Download page** saves the same report as one self-contained HTML file.

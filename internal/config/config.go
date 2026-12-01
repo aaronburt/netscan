@@ -88,12 +88,23 @@ type UpdateConfig struct {
 	Repo           string `json:"repo"`
 }
 
+// NotifyConfig controls the desktop alert for significant outages.
+type NotifyConfig struct {
+	// Enabled turns the alert on or off. The outage warning in the log is
+	// written either way.
+	Enabled bool `json:"enabled"`
+	// MinOutageS is how long, in seconds, an outage must last before the
+	// alert fires. It fires once per outage.
+	MinOutageS int `json:"min_outage_s"`
+}
+
 type Config struct {
 	HTTP             HTTPConfig      `json:"http"`
 	Latency          LatencyConfig   `json:"latency"`
 	Retention        RetentionConfig `json:"retention"`
 	PostResumeGraceS int             `json:"post_resume_grace_s"`
 	Update           UpdateConfig    `json:"update"`
+	Notify           NotifyConfig    `json:"notify"`
 
 	// ActiveProfile is the id of the profile the monitor runs. Profiles holds
 	// the custom ones; the built-ins live in code.
@@ -133,6 +144,7 @@ func DefaultConfig() Config {
 			MinFreeDiskMB:   1024,
 		},
 		PostResumeGraceS: 20,
+		Notify:           NotifyConfig{Enabled: true, MinOutageS: 300},
 		ActiveProfile:    ProfileStandard,
 		Update: UpdateConfig{
 			CheckOnStartup: true,
@@ -211,6 +223,9 @@ func (c *Config) ValidateAndApplyMinimums() {
 	}
 	if c.PostResumeGraceS < 5 {
 		c.PostResumeGraceS = d.PostResumeGraceS
+	}
+	if c.Notify.MinOutageS < 30 {
+		c.Notify.MinOutageS = d.Notify.MinOutageS
 	}
 	if c.Update.Repo == "" {
 		c.Update.Repo = d.Update.Repo

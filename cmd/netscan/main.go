@@ -19,6 +19,7 @@ import (
 	"github.com/aaronburt/netscan/internal/detector"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
+	"github.com/aaronburt/netscan/internal/notify"
 	"github.com/aaronburt/netscan/internal/platform"
 	"github.com/aaronburt/netscan/internal/probe"
 	"github.com/aaronburt/netscan/internal/scheduler"
@@ -429,6 +430,14 @@ func main() {
 			}
 		}
 	})
+
+	if cfg.Notify.Enabled {
+		notifier := notify.New(time.Duration(cfg.Notify.MinOutageS)*time.Second, notify.Send, logger)
+		supervisor.Run("outage-notifier", func(ctx context.Context) error {
+			notifier.Run(ctx, h)
+			return nil
+		})
+	}
 
 	if headless {
 		// Under a service manager stdout is the structured log, so skip the
