@@ -88,12 +88,18 @@ type UpdateConfig struct {
 	Repo           string `json:"repo"`
 }
 
+type NotifyConfig struct {
+	Enabled    bool `json:"enabled"`
+	MinOutageS int  `json:"min_outage_s"`
+}
+
 type Config struct {
 	HTTP             HTTPConfig      `json:"http"`
 	Latency          LatencyConfig   `json:"latency"`
 	Retention        RetentionConfig `json:"retention"`
 	PostResumeGraceS int             `json:"post_resume_grace_s"`
 	Update           UpdateConfig    `json:"update"`
+	Notify           NotifyConfig    `json:"notify"`
 
 	// ActiveProfile is the id of the profile the monitor runs. Profiles holds
 	// the custom ones; the built-ins live in code.
@@ -133,6 +139,7 @@ func DefaultConfig() Config {
 			MinFreeDiskMB:   1024,
 		},
 		PostResumeGraceS: 20,
+		Notify:           NotifyConfig{Enabled: true, MinOutageS: 300},
 		ActiveProfile:    ProfileStandard,
 		Update: UpdateConfig{
 			CheckOnStartup: true,
@@ -211,6 +218,9 @@ func (c *Config) ValidateAndApplyMinimums() {
 	}
 	if c.PostResumeGraceS < 5 {
 		c.PostResumeGraceS = d.PostResumeGraceS
+	}
+	if c.Notify.MinOutageS < 30 {
+		c.Notify.MinOutageS = d.Notify.MinOutageS
 	}
 	if c.Update.Repo == "" {
 		c.Update.Repo = d.Update.Repo
@@ -294,5 +304,14 @@ func SetWebUIEnabled(path string, enabled bool) error {
 		return err
 	}
 	cfg.HTTP.Enabled = enabled
+	return SaveConfig(path, cfg)
+}
+
+func SetNotifyEnabled(path string, enabled bool) error {
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		return err
+	}
+	cfg.Notify.Enabled = enabled
 	return SaveConfig(path, cfg)
 }

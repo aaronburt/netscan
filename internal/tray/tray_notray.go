@@ -20,4 +20,6 @@ func NewTrayManager(port func() int, h *hub.Hub, updaterMgr *updater.Manager, on
 
 func (tm *TrayManager) SetWebUI(enabled bool, toggle func(enable bool) (bool, error)) {}
 
+func (tm *TrayManager) SetNotify(enabled bool, toggle func(on bool) error) {}
+
 func (tm *TrayManager) Run(ctx context.Context) {}

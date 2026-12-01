@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/aaronburt/netscan/internal/detector"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
+	"github.com/aaronburt/netscan/internal/notify"
 	"github.com/aaronburt/netscan/internal/probe"
 	"github.com/aaronburt/netscan/internal/scheduler"
 	"github.com/aaronburt/netscan/internal/server"
@@ -351,5 +353,52 @@ func TestServerStopAndRestart(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 after restart, got %d", res.StatusCode)
+	}
+}
+
+func TestNotifyEndpoint(t *testing.T) {
+	srv, baseURL := setupTestServer(t)
+	defer srv.Stop()
+
+	res, err := http.Get(baseURL + "/api/notify")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("without a notifier want 404, got %d", res.StatusCode)
+	}
+
+	n := notify.New(5*time.Minute, true, func(string, string) error { return nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var saved []bool
+	srv.SetNotifier(n, func(on bool) error { saved = append(saved, on); return nil })
+
+	page, _ := http.Get(baseURL + "/")
+	body, _ := io.ReadAll(page.Body)
+	_ = page.Body.Close()
+	token := strings.Split(strings.Split(string(body), `name="csrf-token" content="`)[1], `"`)[0]
+
+	post := func(payload string) *http.Response {
+		req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/notify", strings.NewReader(payload))
+		req.Header.Set("X-NetScan-Token", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+
+	if r := post(`{"enabled":false}`); r.StatusCode != http.StatusOK || n.Enabled() {
+		t.Fatalf("disable failed: status %d enabled %v", r.StatusCode, n.Enabled())
+	}
+	if r := post(`{}`); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing field want 400, got %d", r.StatusCode)
+	}
+	if r := post(`{"enabled":true}`); r.StatusCode != http.StatusOK || !n.Enabled() {
+		t.Fatalf("enable failed: status %d enabled %v", r.StatusCode, n.Enabled())
+	}
+	if len(saved) != 2 || saved[0] || !saved[1] {
+		t.Fatalf("persist calls: %v", saved)
 	}
 }

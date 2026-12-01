@@ -202,3 +202,20 @@ func TestWebUIEnabledDefaultsOnAndPersists(t *testing.T) {
 		t.Fatalf("expected disabled with port kept, got %+v", cfg.HTTP)
 	}
 }
+
+func TestNotifyDefaultsAndMinimum(t *testing.T) {
+	c := config.DefaultConfig()
+	if !c.Notify.Enabled || c.Notify.MinOutageS != 300 {
+		t.Fatalf("defaults: %+v", c.Notify)
+	}
+	c.Notify.MinOutageS = 5
+	c.ValidateAndApplyMinimums()
+	if c.Notify.MinOutageS != 300 {
+		t.Fatalf("below-minimum value not reset: %d", c.Notify.MinOutageS)
+	}
+	c.Notify.MinOutageS = 600
+	c.ValidateAndApplyMinimums()
+	if c.Notify.MinOutageS != 600 {
+		t.Fatalf("valid value changed: %d", c.Notify.MinOutageS)
+	}
+}
