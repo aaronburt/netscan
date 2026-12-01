@@ -42,6 +42,7 @@
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a3.5 3.5 0 0 0-3.5 3.5v2.5L2 10h10l-1.5-2.5V5A3.5 3.5 0 0 0 7 1.5zM5.5 11.5a1.5 1.5 0 0 0 3 0" fill="currentColor"/></svg>
           <span>Alerts on</span>
         </button>
+        <button class="btn" id="maintenance-open" type="button">Maintenance</button>
         <button class="btn" id="theme" type="button" aria-label="Switch light or dark theme">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1a6 6 0 1 0 6 6A4.5 4.5 0 0 1 7 1z" fill="currentColor"/></svg>
           <span>Theme</span>
@@ -63,6 +64,7 @@
           <div class="badge" id="badge" data-state="healthy"></div>
           <p id="status-text"></p>
           <p id="health-text" class="health-warn" role="status" hidden></p>
+          <p id="maintenance-status" class="health-warn" role="status" hidden></p>
         </div>
         <dl class="band-r" id="stats"></dl>
       </div>
@@ -182,6 +184,54 @@
       </button>
     </div>
     <div class="dlg-b" id="dr-body"></div>
+  </dialog>
+
+  <dialog id="maintenance" class="modal" closedby="any" aria-labelledby="ma-title">
+    <div class="dlg-h">
+      <div>
+        <h3 id="ma-title">Planned maintenance</h3>
+        <p>Mute outage alerts while NetScan keeps recording.</p>
+      </div>
+      <button class="x" id="ma-close" type="button" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="dlg-b">
+      <form id="ma-form" class="maintenance-form">
+        <label for="ma-mode">When</label>
+        <select id="ma-mode">
+          <option value="now">Mute now</option>
+          <option value="schedule">Schedule a mute</option>
+        </select>
+        <fieldset id="ma-now" class="maintenance-fields">
+          <label for="ma-duration">Duration</label>
+          <select id="ma-duration">
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="custom">Custom</option>
+          </select>
+          <label id="ma-custom-field" hidden>Minutes <input id="ma-custom" type="number" min="1" step="1" required disabled></label>
+        </fieldset>
+        <fieldset id="ma-schedule" class="maintenance-fields" hidden disabled>
+          <legend>Schedule in this device’s time zone</legend>
+          <label>Starts <input id="ma-start" type="datetime-local" required></label>
+          <label>Ends <input id="ma-end" type="datetime-local" required></label>
+        </fieldset>
+        <label for="ma-label">Label (optional)</label>
+        <input id="ma-label" type="text" maxlength="120" placeholder="Router firmware update">
+        <div class="dlg-f">
+          <button class="btn" id="ma-reset" type="button" hidden>Cancel edit</button>
+          <button class="btn primary" id="ma-save" type="submit">Mute outage alerts</button>
+        </div>
+      </form>
+      <section class="maintenance-upcoming" aria-labelledby="ma-upcoming">
+        <h4 id="ma-upcoming">Active and upcoming</h4>
+        <p id="ma-empty">Loading…</p>
+        <ul id="ma-list"></ul>
+      </section>
+      <p id="ma-feedback" class="maintenance-feedback" role="status"></p>
+    </div>
   </dialog>
 
   <template id="outage-note-template">

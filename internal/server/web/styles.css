@@ -969,6 +969,72 @@ dialog.modal{
   gap:8px;
 }
 
+.maintenance-form,.maintenance-fields{
+  display:grid;
+  gap:6px;
+  min-width:0;
+  margin:0;
+  border:0;
+  padding:0;
+}
+
+.maintenance-form input,.maintenance-form select{
+  min-width:0;
+  width:100%;
+  padding:6px 8px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--ink);
+  background:var(--surface);
+  font:inherit;
+}
+
+.maintenance-form input::placeholder{
+  color:var(--ink-3);
+}
+
+.maintenance-fields{
+  margin:4px 0;
+}
+
+.maintenance-fields legend,.maintenance-upcoming p,.maintenance-feedback{
+  color:var(--ink-3);
+}
+
+.maintenance-form .dlg-f{
+  margin-top:6px;
+}
+
+.maintenance-upcoming h4,.maintenance-upcoming p,.maintenance-feedback{
+  margin:0;
+}
+
+.maintenance-upcoming ul{
+  list-style:none;
+  padding:0;
+  margin:0;
+}
+
+.maintenance-upcoming li{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 0;
+  border-bottom:1px solid var(--line-2);
+  overflow-wrap:anywhere;
+}
+
+.maintenance-feedback:empty{
+  display:none;
+}
+
+.maintenance-tag{
+  display:table;
+  margin-top:4px;
+}
+
 .proof{
   display:flex;
   gap:10px;

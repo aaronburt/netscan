@@ -88,3 +88,26 @@ func TestDisabledSendsNothingAndResumes(t *testing.T) {
 		t.Fatalf("not notified after re-enable: %d", len(*got))
 	}
 }
+
+func TestMaintenanceSuppressesCompletedOutageAndAllowsOngoingOutageAfterMute(t *testing.T) {
+	n, got := newTest(t)
+	start := int64(1_000_000)
+	muteEnd := start + (10 * time.Minute).Milliseconds()
+	n.SetMaintenanceCheck(func(atMS int64) (bool, error) {
+		return atMS >= start && atMS < muteEnd, nil
+	})
+	duration := (6 * time.Minute).Milliseconds()
+	closed := &detector.Event{ID: 1, Kind: detector.EventKindOutage, StartMS: start, DurationMS: &duration}
+	n.Handle(snap(closed, 5*time.Minute))
+	n.Handle(hub.HubMessage{Kind: hub.MessageEvent, Event: closed})
+	if len(*got) != 0 {
+		t.Fatalf("maintenance sent an alert: %v", *got)
+	}
+	ongoing := &detector.Event{ID: 2, Kind: detector.EventKindOutage, StartMS: start}
+	n.Handle(snap(ongoing, 9*time.Minute))
+	n.Handle(snap(ongoing, 10*time.Minute))
+	n.Handle(snap(ongoing, 11*time.Minute))
+	if len(*got) != 1 {
+		t.Fatalf("want one alert for the outage still open after maintenance, got %v", *got)
+	}
+}

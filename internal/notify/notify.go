@@ -14,10 +14,11 @@ import (
 type SendFunc func(title, body string) error
 
 type Notifier struct {
-	threshold time.Duration
-	send      SendFunc
-	logger    *slog.Logger
-	enabled   atomic.Bool
+	threshold        time.Duration
+	send             SendFunc
+	logger           *slog.Logger
+	enabled          atomic.Bool
+	maintenanceCheck func(int64) (bool, error)
 
 	notifiedID int64
 }
@@ -31,6 +32,9 @@ func New(threshold time.Duration, enabled bool, send SendFunc, logger *slog.Logg
 func (n *Notifier) SetEnabled(on bool) { n.enabled.Store(on) }
 
 func (n *Notifier) Enabled() bool { return n.enabled.Load() }
+func (n *Notifier) SetMaintenanceCheck(check func(int64) (bool, error)) {
+	n.maintenanceCheck = check
+}
 func (n *Notifier) Run(ctx context.Context, h *hub.Hub) {
 	sub := h.Subscribe()
 	defer h.Unsubscribe(sub)
@@ -52,18 +56,31 @@ func (n *Notifier) Handle(msg hub.HubMessage) {
 	switch msg.Kind {
 	case hub.MessageSnapshot:
 		if s := msg.Snapshot; s != nil && s.OpenEvent != nil {
-			n.check(s.OpenEvent, time.Duration(s.TimestampMS-s.OpenEvent.StartMS)*time.Millisecond)
+			n.check(s.OpenEvent, time.Duration(s.TimestampMS-s.OpenEvent.StartMS)*time.Millisecond, s.TimestampMS)
 		}
 	case hub.MessageEvent:
 		if e := msg.Event; e != nil && e.DurationMS != nil && e.Flags&detector.EventFlagInterrupted == 0 {
-			n.check(e, time.Duration(*e.DurationMS)*time.Millisecond)
+			endedAt := e.StartMS + *e.DurationMS
+			if e.EndMS != nil {
+				endedAt = *e.EndMS
+			}
+			n.check(e, time.Duration(*e.DurationMS)*time.Millisecond, endedAt)
 		}
 	}
 }
 
-func (n *Notifier) check(e *detector.Event, elapsed time.Duration) {
+func (n *Notifier) check(e *detector.Event, elapsed time.Duration, atMS int64) {
 	if e.Kind != detector.EventKindOutage || e.ID == n.notifiedID || elapsed < n.threshold {
 		return
+	}
+	if n.maintenanceCheck != nil {
+		muted, err := n.maintenanceCheck(atMS)
+		if err != nil {
+			n.logger.Warn("could not check planned maintenance", "error", err)
+		}
+		if muted {
+			return
+		}
 	}
 	n.notifiedID = e.ID
 	since := time.UnixMilli(e.StartMS).Format("15:04")

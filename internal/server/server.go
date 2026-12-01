@@ -274,6 +274,10 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/pause", s.handlePause)
 	mux.HandleFunc("/api/resume", s.handleResume)
 	mux.HandleFunc("/api/notify", s.handleNotify)
+	mux.HandleFunc("GET /api/maintenance", s.handleMaintenance)
+	mux.HandleFunc("POST /api/maintenance", s.handleSaveMaintenance)
+	mux.HandleFunc("PUT /api/maintenance/{id}", s.handleSaveMaintenance)
+	mux.HandleFunc("DELETE /api/maintenance/{id}", s.handleCancelMaintenance)
 	mux.HandleFunc("/api/export/isp-report.txt", s.handleExportISPReport)
 	mux.HandleFunc("/api/export/report.html", s.handleExportReport)
 	mux.HandleFunc("/api/export/events.csv", s.handleExportEventsCSV)
@@ -490,6 +494,15 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, ": heartbeat\n\n")
 			flusher.Flush()
 		case msg := <-sub.Channel():
+			if e := msg.Event; e != nil && e.Kind == detector.EventKindOutage {
+				event := *e
+				endMS := time.Now().UnixMilli()
+				if e.EndMS != nil {
+					endMS = *e.EndMS
+				}
+				event.Maintenance, _ = s.storeReader.OverlapsMaintenance(r.Context(), e.StartMS, endMS)
+				msg.Event = &event
+			}
 			data, err := json.Marshal(msg)
 			if err == nil {
 				_, _ = fmt.Fprintf(w, "data: %s\n\n", data)

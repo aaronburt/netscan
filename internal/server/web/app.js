@@ -515,7 +515,8 @@ function renderLog() {
     $('tbody').innerHTML = shown.map(e => {
       if (out) {
         const c = CLS[e.cls] || CLS.wan;
-        return '<tr data-id="' + e.id + '"><td><button class="rowbtn" type="button" data-id="' + e.id + '">' + fmtD(e.start) + ' ' + fmtT(e.start) + '</button></td><td class="mono">' + fmtDur(e.dur) + '</td>' +
+        const maintenance = e.raw.maintenance ? '<span class="tag maintenance-tag">Maintenance</span>' : '';
+        return '<tr data-id="' + e.id + '"><td><button class="rowbtn" type="button" data-id="' + e.id + '">' + fmtD(e.start) + ' ' + fmtT(e.start) + '</button>' + maintenance + '</td><td class="mono">' + fmtDur(e.dur) + '</td>' +
           '<td><span class="pill ' + c.sev + '">' + (c.sev === 'bad' ? ICO.x : ICO.warn) + c.label + '</span></td>' +
           '<td>' + (e.gwPct > 0 ? '<span class="gwc ok">' + ICO.check + '<span class="mono">' + Math.round(e.gwPct) + '% answered</span></span>' : '<span class="gwc no">' + ICO.x + 'No reply</span>') + '</td>' +
           '<td>' + (e.fail.length ? '<div class="chips">' + e.fail.map(chip).join('') + '</div>' : '<span class="muted">' + (e.cls === 'lat' ? 'All answered, RTT above 400 ms' : 'Short drop, no layer fully down') + '</span>') + '</td>' +
@@ -602,7 +603,7 @@ async function openDrawer(id) {
     $('dr-title').textContent = norm.cls === 'blip'
       ? 'Brief probe failure at ' + fmtT(norm.start)
       : fmtDur(norm.dur) + ' drop at ' + fmtT(norm.start);
-    $('dr-sub').textContent = fmtD(norm.start) + ' · ' + c.label;
+    $('dr-sub').textContent = fmtD(norm.start) + ' · ' + c.label + (ev.maintenance ? ' · Overlaps planned maintenance' : '');
 
     const proof = norm.cls === 'blip'
       ? ['warn', ICO.warn, (norm.fail.length ? bannerLayerNames(norm) + ' failed' : 'A probe failed') + ' briefly and recovered without meeting the outage rule, so it is not counted as a drop and not attributed to your ISP.']
@@ -912,6 +913,7 @@ function connectSSE() {
         ingestSnapshot(msg.snapshot);
       } else if (msg.kind === 'event' && msg.event) {
         const norm = normalizeEvent(msg.event);
+        events = events.filter(e => e.id !== norm.id);
         events.unshift(norm);
         renderStatus();
         renderHeat();
@@ -973,6 +975,173 @@ async function toggleNotify() {
     });
     if (res.ok) renderNotify((await res.json()).enabled);
   } catch (_) {}
+}
+
+function setupMaintenance() {
+  const dlg = $('maintenance');
+  const form = $('ma-form');
+  const list = $('ma-list');
+  const feedback = $('ma-feedback');
+  const mode = $('ma-mode');
+  const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  let windows = [];
+  let clockOffset = 0;
+  let editing = null;
+  let busy = false;
+  let loaded = false;
+  let loadID = 0;
+  let lastList = '';
+
+  function inputDate(ms) {
+    const offset = new Date(ms).getTimezoneOffset() * 60000;
+    return new Date(ms - offset).toISOString().slice(0, 16);
+  }
+
+  function syncForm() {
+    const scheduled = mode.value === 'schedule';
+    const custom = $('ma-duration').value === 'custom';
+    $('ma-schedule').hidden = $('ma-schedule').disabled = !scheduled;
+    $('ma-now').hidden = $('ma-now').disabled = scheduled;
+    $('ma-custom-field').hidden = $('ma-custom').disabled = !custom;
+    $('ma-reset').hidden = editing === null;
+    $('ma-save').textContent = editing !== null ? 'Save changes' : scheduled ? 'Schedule mute' : 'Mute outage alerts';
+  }
+
+  function resetForm() {
+    editing = null;
+    form.reset();
+    mode.disabled = false;
+    const start = (Math.floor((Date.now() + clockOffset) / 900000) + 1) * 900000;
+    $('ma-start').value = inputDate(start);
+    $('ma-end').value = inputDate(start + 3600000);
+    syncForm();
+  }
+
+  function render() {
+    const now = Date.now() + clockOffset;
+    const visible = windows.filter(window => window.end_ms > now);
+    let mutedUntil = now;
+    for (const window of visible) {
+      if (window.start_ms > mutedUntil) break;
+      mutedUntil = Math.max(mutedUntil, window.end_ms);
+    }
+    const status = $('maintenance-status');
+    const message = mutedUntil > now ? 'Outage alerts muted until ' + dateFormat.format(mutedUntil) : '';
+    status.hidden = !message;
+    if (status.textContent !== message) status.textContent = message;
+
+    if (!dlg.open || !loaded) return;
+    const html = visible.map(window => {
+      const active = window.start_ms <= now;
+      const label = window.label || 'Outage mute';
+      const times = dateFormat.formatRange(window.start_ms, window.end_ms);
+      return '<li data-id="' + window.id + '"><div><strong>' + esc(label) + '</strong>' +
+        '<p>' + (active ? 'Active · ' : '') + esc(times) + '</p></div>' +
+        '<div class="dlg-f">' + (active ? '<button class="btn" data-action="cancel" type="button">End mute now</button>' :
+          '<button class="btn" data-action="edit" type="button">Edit</button>' +
+          '<button class="btn" data-action="cancel" type="button">Cancel mute</button>') + '</div></li>';
+    }).join('');
+    $('ma-empty').textContent = 'No active or upcoming mutes.';
+    $('ma-empty').hidden = !!html;
+    if (lastList !== html) {
+      list.innerHTML = html;
+      lastList = html;
+    }
+  }
+
+  async function load() {
+    const id = ++loadID;
+    try {
+      const res = await fetch('/api/maintenance');
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (id !== loadID) return;
+      loaded = true;
+      windows = data.windows;
+      clockOffset = data.now_ms - Date.now();
+      render();
+    } catch (_) {
+      if (id === loadID && !loaded) $('ma-empty').textContent = 'Could not load maintenance windows.';
+    }
+  }
+
+  async function change(method, id, data, message) {
+    if (busy) return;
+    busy = true;
+    form.inert = list.inert = true;
+    loadID++;
+    feedback.textContent = 'Saving…';
+    try {
+      const res = await fetch('/api/maintenance' + (id === null ? '' : '/' + id), {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-NetScan-Token': csrfToken },
+        body: data ? JSON.stringify(data) : undefined
+      });
+      if (!res.ok) throw new Error((await res.text()).trim());
+      if (method !== 'DELETE' || editing === id) resetForm();
+      feedback.textContent = message;
+    } catch (err) {
+      feedback.textContent = 'Could not save the change. ' + err.message;
+    } finally {
+      await load();
+      form.inert = list.inert = false;
+      busy = false;
+    }
+  }
+
+  $('maintenance-open').addEventListener('click', () => {
+    feedback.textContent = '';
+    resetForm();
+    dlg.showModal();
+    render();
+    if (!busy) load();
+  });
+  $('ma-close').addEventListener('click', () => dlg.close());
+  $('ma-reset').addEventListener('click', resetForm);
+  mode.addEventListener('change', syncForm);
+  $('ma-duration').addEventListener('change', syncForm);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const data = { label: $('ma-label').value };
+    if (mode.value === 'now') {
+      const duration = $('ma-duration').value;
+      data.duration_minutes = Number(duration === 'custom' ? $('ma-custom').value : duration);
+    } else {
+      const start = $('ma-start').value;
+      const end = $('ma-end').value;
+      data.start_ms = new Date(start).getTime();
+      data.end_ms = new Date(end).getTime();
+      if (!Number.isFinite(data.start_ms) || !Number.isFinite(data.end_ms) || inputDate(data.start_ms) !== start || inputDate(data.end_ms) !== end) {
+        feedback.textContent = 'Choose valid start and end times in this device’s time zone.';
+        return;
+      }
+    }
+    const message = mode.value === 'now' ? 'Outage alerts muted.' : editing === null ? 'Mute scheduled.' : 'Schedule updated.';
+    change(editing === null ? 'POST' : 'PUT', editing, data, message);
+  });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('button[data-action]');
+    if (!button || busy) return;
+    const id = Number(button.closest('li').dataset.id);
+    const window = windows.find(window => window.id === id);
+    if (!window) return;
+    if (button.dataset.action === 'cancel') {
+      change('DELETE', id, null, window.start_ms <= Date.now() + clockOffset ? 'Mute ended.' : 'Scheduled mute cancelled.');
+      return;
+    }
+    feedback.textContent = '';
+    editing = id;
+    mode.value = 'schedule';
+    mode.disabled = true;
+    $('ma-start').value = inputDate(window.start_ms);
+    $('ma-end').value = inputDate(window.end_ms);
+    $('ma-label').value = window.label;
+    syncForm();
+    $('ma-start').focus();
+  });
+  load();
+  setInterval(() => { if (!busy) load(); }, 15000);
+  setInterval(render, 1000);
 }
 
 function setupTheme() {
@@ -1463,8 +1632,9 @@ function init() {
   setupUpdateManager();
   setupResetManager();
   setupProfiles();
+  setupMaintenance();
 
-  ['drawer', 'export', 'update-modal', 'reset-modal'].forEach(id => {
+  ['drawer', 'export', 'update-modal', 'reset-modal', 'maintenance'].forEach(id => {
     const el = $(id);
     if (el) setupDialogBackdropDismiss(el);
   });

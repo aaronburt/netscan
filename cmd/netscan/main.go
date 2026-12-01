@@ -290,6 +290,7 @@ func main() {
 
 	h := hub.NewHub()
 	notifier := notify.New(time.Duration(cfg.Notify.MinOutageS)*time.Second, cfg.Notify.Enabled, notify.Send, logger)
+	notifier.SetMaintenanceCheck(storeReader.OutageMuted)
 
 	var sched *scheduler.Scheduler
 	det := detector.NewDetector(cfg, profile, nil, func(fast bool) {
