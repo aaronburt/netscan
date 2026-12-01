@@ -44,9 +44,9 @@
   <div><div class="l">Brief failures</div><div class="v">{{len .Blips}}</div><div class="s">counted, not outages</div></div>
   <div><div class="l">Slow spells</div><div class="v">{{len .Slow}}</div><div class="s">{{.SlowSub}}</div></div>
   <div><div class="l">Internet latency</div>{{if .Latency.Have}}<div class="v">{{ms .Latency.MedianMS}} ms</div><div class="s">median &middot; slowest 5% {{ms .Latency.P95MS}} ms</div>{{else}}<div class="v">No data</div><div class="s">no ping times recorded</div>{{end}}</div>
-  <div><div class="l">Probe loss</div><div class="v">{{printf "%.2f" .LossPct}}%</div><div class="s">of {{count .Sent}} probes, follow-ups included</div></div>
+  <div><div class="l">Probe loss</div><div class="v">{{printf "%.2f" .LossPct}}%</div><div class="s">per minute, from {{count .Sent}} scheduled probes</div></div>
   <div><div class="l">Known gaps</div><div class="v">{{.GapText}}</div><div class="s">not monitored</div></div>
-  <div class="na"><div class="l">Coverage</div><div class="v">Not recorded</div><div class="s">NetScan does not log when it runs yet<sup>1</sup></div></div>
+  {{if .Coverage.Have}}<div><div class="l">Coverage</div><div class="v">{{.CoverageText}}%</div><div class="s">{{if .CoverageLate}}monitored since {{.CoverageFromText}}{{else}}of the period monitored{{end}}<sup>1</sup></div></div>{{else}}<div class="na"><div class="l">Coverage</div><div class="v">Not recorded</div><div class="s">no record of when NetScan ran<sup>1</sup></div></div>{{end}}
 </div>
 <div class="sec">
   <div class="sec-h"><h2>The period at a glance</h2><span class="n">taller tick = longer outage</span></div>
@@ -67,7 +67,7 @@
     <li><b>{{.LogRange}}</b><span><strong>Outage log</strong>Every outage, one row each</span></li>
   </ol>
 </div>
-<p class="fn" style="margin-top:auto"><b>1</b> Uptime is 100% minus the time offline{{if .StartsLate}}, counted from {{.DataFromText}}, when NetScan's data for this period begins{{end}}. NetScan does not record when it is running yet, so time with it switched off or paused counts as up, and the share of the period that was monitored cannot be stated.{{if .Gaps}} The gaps above are the only unmonitored time the app knows about.{{end}}{{if .Truncated}} This period held more events than a report reads, so the oldest are left out.{{end}}</p>
+<p class="fn" style="margin-top:auto"><b>1</b> Uptime is 100% minus the time offline{{if .StartsLate}}, counted from {{.DataFromText}}, when NetScan's data for this period begins{{end}}. {{if .Coverage.Have}}Coverage is the share of {{if .CoverageLate}}the time since {{.CoverageFromText}}, when NetScan began recording when it runs,{{else}}the period{{end}} that NetScan was running and not paused. Time it was off or paused still counts as up in the uptime figure.{{else}}NetScan has no record of when it was running in this period, so time with it switched off or paused counts as up, and the share of the period that was monitored cannot be stated.{{end}}{{if .Gaps}} The gaps above are the only unmonitored time the app knows about.{{end}}{{if .Truncated}} This period held more events than a report reads, so the oldest are left out.{{end}}</p>
 {{template "close" (pg . 1 "" true)}}{{end}}
 
 {{define "p2"}}{{template "open" (pg . 2 "Outages" false)}}
@@ -114,7 +114,7 @@
   {{if .Checks}}<table class="t dense fixed"><caption>Per-check results</caption><colgroup><col style="width:92px"><col><col style="width:70px"><col style="width:80px"><col style="width:62px"><col style="width:80px"><col style="width:64px"><col style="width:54px"></colgroup>
     <thead><tr><th>Check</th><th>Target</th><th class="r">Probes</th><th class="r">Succeeded</th><th class="r">Median</th><th class="r">Slowest 5%</th><th class="r">Slowest</th><th class="r">Jitter</th></tr></thead>
     <tbody>{{range .Checks}}<tr><td>{{.Check}}</td><td class="m clip">{{.Target}}</td><td class="r">{{thousands .Probes}}</td><td class="r">{{printf "%.2f" .OKPct}}%</td>{{if .Have}}<td class="r">{{ms .MedianMS}}</td><td class="r">{{ms .P95MS}}</td><td class="r">{{ms .MaxMS}}</td><td class="r">{{ms .JitterMS}}</td>{{else}}<td class="r dim" colspan="4">no replies</td>{{end}}</tr>{{end}}</tbody></table>
-    <p class="fn">Succeeded is the share of probes that got a good answer. After a failure NetScan sends follow-up probes to other hosts, so hosts that are mostly probed as a follow-up read lower than the line really was, and the probe loss in the summary reads higher than real packet loss. Medians and slowest-5% figures are worked out from the one-minute summaries, so they are close to, not exactly, the figures over every single probe.{{if .ChecksMore}} {{.ChecksMore}} more {{if eq .ChecksMore 1}}target is{{else}}targets are{{end}} left out; they are in the rollups CSV.{{end}}</p>
+    <p class="fn">Succeeded is the share of probes that got a good answer. Follow-up probes that NetScan sends to double-check a failure are left out of these counts. The probe loss in the summary is the average share of failed probes in each minute for each host, so the extra probing during an outage does not count it twice. Medians and slowest-5% figures are worked out from the one-minute summaries, so they are close to, not exactly, the figures over every single probe.{{if .ChecksMore}} {{.ChecksMore}} more {{if eq .ChecksMore 1}}target is{{else}}targets are{{end}} left out; they are in the rollups CSV.{{end}}</p>
   {{else}}<div class="empty-row">No probe summaries were recorded in this period.</div>{{end}}
 </div>
 {{template "close" (pg . 3 "" false)}}{{end}}
@@ -149,7 +149,7 @@
   </div>
   <div class="sec">
     <div class="sec-h"><h3>Coverage</h3></div>
-    <div class="card-na"><h3>Not recorded yet</h3><p>NetScan does not log when it is running, so this report cannot say what share of the {{.Period.Words}} was monitored. Time with NetScan switched off or paused counts as up in the uptime figure.{{if .Gaps}} The {{.GapText}} of gaps is the only unmonitored time the app can name.{{end}}</p></div>
+    {{if .Coverage.Have}}<div class="card-cov"><h3>{{.CoverageText}}% monitored</h3><p>NetScan logs when it starts, stops, is paused and sleeps. {{if .CoverageLate}}It began keeping that log on {{.CoverageFromText}}, and since then{{else}}Over the {{.Period.Words}}{{end}} it was not watching for {{.UncoveredText}}. Time with NetScan switched off or paused still counts as up in the uptime figure.</p></div>{{else}}<div class="card-na"><h3>Not recorded</h3><p>NetScan has no record of when it was running in this period, so this report cannot say what share of the {{.Period.Words}} was monitored. Time with NetScan switched off or paused counts as up in the uptime figure.{{if .Gaps}} The {{.GapText}} of gaps is the only unmonitored time the app can name.{{end}}</p></div>{{end}}
     <div class="sec-h" style="margin-top:6px"><h3>What this report can show</h3></div>
     <ul class="method">
       <li><span><b>Router answered.</b> A high figure points beyond the router. It cannot tell a modem or cable fault from an ISP fault.</span></li>

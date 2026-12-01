@@ -488,6 +488,9 @@ func (s *Scheduler) run(ctx context.Context, t probe.Target, isFast, confirming 
 	if isFast {
 		res.Flags |= probe.FlagFastMode
 	}
+	if confirming {
+		res.Flags |= probe.FlagConfirm
+	}
 	s.sendResult(res)
 
 	if res.OK || isFast || confirming || prof.Mode == config.ModeParallel || ctx.Err() != nil {
