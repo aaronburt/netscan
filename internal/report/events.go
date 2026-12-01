@@ -82,6 +82,7 @@ type Outage struct {
 	Profile     string
 	ProfileRow  int64
 	Spanned     bool // began under one profile and ended under another
+	Note        string
 }
 
 // EndMS is when the outage ended, or the end of the period if it was still going.
@@ -130,7 +131,7 @@ func lengthBand(ms int64) int {
 
 // sortEvents sorts the period's events into outages, brief failures and slow
 // spells, and works out the figures that come straight from the outages.
-func (r *Report) sortEvents(events []detector.Event, profiles []store.ProfileRecord) {
+func (r *Report) sortEvents(events []detector.Event, profiles []store.ProfileRecord, includeNotes bool) {
 	names := make(map[int64]string, len(profiles))
 	for _, p := range profiles {
 		names[p.ID] = p.ProfileName
@@ -161,6 +162,9 @@ func (r *Report) sortEvents(events []detector.Event, profiles []store.ProfileRec
 				Profile:     profileName(e.ProfileID),
 				ProfileRow:  e.ProfileID,
 				Spanned:     e.Flags&detector.EventFlagProfileChanged != 0,
+			}
+			if includeNotes {
+				o.Note = strings.Join(strings.Fields(e.Note), " ")
 			}
 			if e.DurationMS != nil {
 				o.DurMS = max(*e.DurationMS, 0)

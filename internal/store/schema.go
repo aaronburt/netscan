@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const SchemaVersion = "2"
+const SchemaVersion = "3"
 
 func OpenDB(path string) (*sql.DB, error) {
 	dir := filepath.Dir(path)
@@ -165,20 +165,22 @@ func InitSchema(db *sql.DB) error {
 		}
 	}
 
-	return migrateToV2(db)
+	return migrateEvents(db)
 }
 
-// migrateToV2 brings a schema 1 database up to schema 2, which adds profile
-// history: events.profile_id, and the profile_log table created above. Events
-// written before it keep a NULL profile_id, which reads as Standard.
-func migrateToV2(db *sql.DB) error {
-	var hasProfileID int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'profile_id';`).Scan(&hasProfileID); err != nil {
-		return err
-	}
-	if hasProfileID == 0 {
-		if _, err := db.Exec(`ALTER TABLE events ADD COLUMN profile_id INTEGER REFERENCES profile_log (id);`); err != nil {
+func migrateEvents(db *sql.DB) error {
+	for _, column := range []struct{ name, migration string }{
+		{"profile_id", `ALTER TABLE events ADD COLUMN profile_id INTEGER REFERENCES profile_log (id);`},
+		{"note", `ALTER TABLE events ADD COLUMN note TEXT NOT NULL DEFAULT '';`},
+	} {
+		var exists int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = ?;`, column.name).Scan(&exists); err != nil {
 			return err
+		}
+		if exists == 0 {
+			if _, err := db.Exec(column.migration); err != nil {
+				return err
+			}
 		}
 	}
 

@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aaronburt/netscan/internal/store"
 )
 
 func smokeGet(t *testing.T, url string) (*http.Response, []byte) {
@@ -103,6 +107,79 @@ func TestSmokeEventDetailErrors(t *testing.T) {
 	if res, _ := smokeGet(t, baseURL+"/api/events/999999"); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("missing event: status %d, want 404", res.StatusCode)
 	}
+}
+
+func TestSmokeIncidentNotes(t *testing.T) {
+	srv, baseURL := setupTestServer(t)
+	defer srv.Stop()
+	db, err := store.OpenDB(filepath.Join(os.Getenv("NETSCAN_DATA_DIR"), "srv.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Minute).UnixMilli()
+	_, err = db.Exec(`INSERT INTO events (id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, duration_ms, gateway_ok_pct)
+		VALUES (1, 'outage', 'WAN', 1, ?, 1000, ?, 5000, 100), (2, 'blip', 'DNS_SYSTEM', 1, ?, 500, ?, 500, 100);`,
+		now, now+5000, now, now+500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	token := smokeCSRFToken(t, baseURL)
+	client := &http.Client{Timeout: 3 * time.Second}
+	put := func(path, key, body string, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPut, baseURL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-NetScan-Token", key)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("PUT %s returned %d, want %d", path, res.StatusCode, want)
+		}
+	}
+	const path = "/api/events/1"
+	const note = "Call froze <check Wi-Fi>"
+	put(path, "", `{"note":"unexpected"}`, http.StatusForbidden)
+	put(path, token, `{"note":null}`, http.StatusBadRequest)
+	put(path, token, `{"note":"`+strings.Repeat("a", 281)+`"}`, http.StatusBadRequest)
+	put("/api/events/2", token, `{"note":"blip"}`, http.StatusNotFound)
+	put("/api/events/99", token, `{"note":"missing"}`, http.StatusNotFound)
+	put(path, token, `{"note":"First note"}`, http.StatusOK)
+	put(path, token, `{"note":"  `+note+`  "}`, http.StatusOK)
+
+	checkNote := func(want string) {
+		t.Helper()
+		res, body := smokeGet(t, baseURL+path)
+		var detail store.EventDetail
+		if err := json.Unmarshal(body, &detail); err != nil || res.StatusCode != http.StatusOK || detail.Note != want {
+			t.Fatalf("GET %s returned %d, note %q, error %v; want %q", path, res.StatusCode, detail.Note, err, want)
+		}
+	}
+	checkNote(note)
+	for _, report := range []struct{ path, withNotes, expected string }{
+		{"/api/export/report.html?period=7d", "&notes=1", "Call froze &lt;check Wi-Fi&gt;"},
+		{"/api/export/isp-report.txt", "?notes=1", note},
+	} {
+		res, body := smokeGet(t, baseURL+report.path)
+		if res.StatusCode != http.StatusOK || strings.Contains(string(body), "Call froze") {
+			t.Fatalf("%s returned %d or exposed a note without opting in", report.path, res.StatusCode)
+		}
+		res, body = smokeGet(t, baseURL+report.path+report.withNotes)
+		if res.StatusCode != http.StatusOK || !strings.Contains(string(body), report.expected) {
+			t.Fatalf("%s returned %d or omitted its note", report.path, res.StatusCode)
+		}
+	}
+	put(path, token, `{"note":""}`, http.StatusOK)
+	checkNote("")
 }
 
 func TestSmokePauseAndResume(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
@@ -528,6 +530,15 @@ func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid event id", http.StatusBadRequest)
 		return
 	}
+	if r.Method == http.MethodPut {
+		s.handleOutageNote(w, r, id)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, PUT")
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 
 	detail, err := s.storeReader.QueryEventByID(id)
 	if err != nil {
@@ -535,8 +546,33 @@ func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(detail)
+}
+
+func (s *Server) handleOutageNote(w http.ResponseWriter, r *http.Request, id int64) {
+	var req struct {
+		Note *string `json:"note"`
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || json.Unmarshal(body, &req) != nil || req.Note == nil {
+		http.Error(w, "Expected a JSON note", http.StatusBadRequest)
+		return
+	}
+	if len(utf16.Encode([]rune(*req.Note))) > 280 {
+		http.Error(w, "Notes can be up to 280 characters", http.StatusBadRequest)
+		return
+	}
+	note := strings.TrimSpace(*req.Note)
+	switch s.storeWriter.UpdateOutageNote(r.Context(), id, note) {
+	case nil:
+		writeJSON(w, http.StatusOK, map[string]string{"note": note})
+	case sql.ErrNoRows:
+		http.Error(w, "Outage not found", http.StatusNotFound)
+	default:
+		http.Error(w, "Could not save note", http.StatusInternalServerError)
+	}
 }
 
 func (s *Server) handleSamples(w http.ResponseWriter, r *http.Request) {
@@ -632,7 +668,9 @@ func (s *Server) handleExportISPReport(w http.ResponseWriter, r *http.Request) {
 	toMS := now.UnixMilli()
 	fromMS := now.AddDate(0, 0, -7).UnixMilli()
 
-	events, _ := s.storeReader.QueryEvents(store.EventFilter{FromMS: fromMS, ToMS: toMS, Limit: 1000})
+	events, _ := s.storeReader.QueryEvents(store.EventFilter{
+		FromMS: fromMS, ToMS: toMS, Limit: 1000, IncludeNotes: r.URL.Query().Get("notes") == "1",
+	})
 	stats, _ := s.storeReader.QueryStats(now)
 	profiles, _ := s.storeReader.QueryProfiles(fromMS, toMS)
 	usage := store.SummarizeProfiles(profiles, fromMS, toMS)
@@ -652,6 +690,7 @@ func (s *Server) handleExportISPReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", "attachment; filename=\"netscan-isp-evidence-report.txt\"")
 	_ = export.GenerateISPReport(w, meta, events, stats, usage, gwStr, "Detected ISP Gateway")
 }
@@ -683,10 +722,11 @@ func (s *Server) handleExportReport(w http.ResponseWriter, r *http.Request) {
 
 	var buf bytes.Buffer
 	err := report.Generate(&buf, s.storeReader, report.Options{
-		Period:   period,
-		Location: time.Local,
-		Version:  s.version,
-		Network:  net,
+		Period:       period,
+		Location:     time.Local,
+		Version:      s.version,
+		Network:      net,
+		IncludeNotes: r.URL.Query().Get("notes") == "1",
 	})
 	if err != nil {
 		http.Error(w, "Could not build the report", http.StatusInternalServerError)

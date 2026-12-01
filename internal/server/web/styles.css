@@ -942,6 +942,33 @@ dialog.modal{
   gap:16px;
 }
 
+.outage-note{
+  display:grid;
+  gap:8px;
+}
+
+.outage-note textarea{
+  width:100%;
+  resize:vertical;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--ink);
+  background:var(--surface);
+  font:inherit;
+}
+
+.outage-note textarea::placeholder{
+  color:var(--ink-3);
+}
+
+.outage-note-actions{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
 .proof{
   display:flex;
   gap:10px;

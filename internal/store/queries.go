@@ -19,11 +19,13 @@ type EventFilter struct {
 	NetworkID      int64
 	Limit          int
 	Offset         int
+	IncludeNotes   bool
 }
 
 type EventDetail struct {
 	Event   detector.Event `json:"event"`
 	Samples []SampleRecord `json:"samples"`
+	Note    string         `json:"note,omitempty"`
 }
 
 type SampleRecord struct {
@@ -73,7 +75,7 @@ func NewStoreReader(db *sql.DB) *StoreReader {
 
 func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) {
 	where := []string{"1=1"}
-	args := []any{}
+	args := []any{filter.IncludeNotes}
 
 	if filter.FromMS > 0 {
 		where = append(where, "start_ms >= ?")
@@ -104,7 +106,8 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 
 	query := fmt.Sprintf(`SELECT
 		id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, end_uncert_ms,
-		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id
+		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id,
+		CASE WHEN ? THEN note ELSE '' END
 	FROM events
 	WHERE %s
 	ORDER BY start_ms DESC
@@ -141,6 +144,7 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 			&ispPct,
 			&ctxStr,
 			&profileID,
+			&e.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -179,7 +183,7 @@ func (r *StoreReader) QueryEvents(filter EventFilter) ([]detector.Event, error) 
 func (r *StoreReader) QueryEventByID(id int64) (*EventDetail, error) {
 	query := `SELECT
 		id, kind, classification, network_id, start_ms, start_uncert_ms, end_ms, end_uncert_ms,
-		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id
+		duration_ms, layers_down, flags, gateway_ok_pct, isp_hop_ok_pct, context, profile_id, note
 	FROM events WHERE id = ?;`
 
 	row := r.db.QueryRow(query, id)
@@ -207,6 +211,7 @@ func (r *StoreReader) QueryEventByID(id int64) (*EventDetail, error) {
 		&ispPct,
 		&ctxStr,
 		&profileID,
+		&e.Note,
 	); err != nil {
 		return nil, err
 	}
@@ -254,6 +259,7 @@ func (r *StoreReader) QueryEventByID(id int64) (*EventDetail, error) {
 	return &EventDetail{
 		Event:   e,
 		Samples: samples,
+		Note:    e.Note,
 	}, nil
 }
 
