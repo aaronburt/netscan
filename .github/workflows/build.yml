@@ -29,6 +29,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Test all packages
+        run: go test ./...
+
       - name: Test with coverage gate
         shell: bash
         run: bash scripts/coverage.sh 70
