@@ -21,6 +21,7 @@ import (
 	"github.com/aaronburt/netscan/internal/config"
 	"github.com/aaronburt/netscan/internal/detector"
 	"github.com/aaronburt/netscan/internal/export"
+	"github.com/aaronburt/netscan/internal/health"
 	"github.com/aaronburt/netscan/internal/hub"
 	"github.com/aaronburt/netscan/internal/netenv"
 	"github.com/aaronburt/netscan/internal/notify"
@@ -51,6 +52,8 @@ type Server struct {
 	csrfToken string
 
 	notifier      *notify.Notifier
+	health        *health.Monitor
+	backups       *store.Backups
 	persistNotify func(bool) error
 	server        *http.Server
 	listener      net.Listener
@@ -280,6 +283,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/update/apply", s.handleUpdateApply)
 	mux.HandleFunc("/api/update/restart", s.handleUpdateRestart)
 	mux.HandleFunc("/api/history/reset", s.handleResetHistory)
+	mux.HandleFunc("/api/backups", s.handleBackups)
 	mux.HandleFunc("/api/profiles/history", s.handleProfileHistory)
 	mux.HandleFunc("/api/profiles", s.handleProfiles)
 	mux.HandleFunc("/api/profiles/validate", s.handleProfilesValidate)
@@ -292,6 +296,13 @@ func (s *Server) handleResetHistory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+
+	if s.backups != nil {
+		if _, err := s.backups.Create("pre-reset"); err != nil {
+			http.Error(w, fmt.Sprintf("Could not back up history before reset, nothing was changed: %v", err), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	if s.storeWriter != nil {
@@ -313,10 +324,23 @@ func (s *Server) handleResetHistory(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"ok":true,"message":"Timeline history successfully reset"}`))
 }
 
-func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) SetHealth(m *health.Monitor) {
+	s.health = m
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"app":"netscan"}`))
+	w.Header().Set("Cache-Control", "no-store")
+	if s.health == nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"app":"netscan","status":"ok"}`))
+		return
+	}
+	rep := s.health.Evaluate(r.Context())
+	if !rep.Healthy() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	_ = json.NewEncoder(w).Encode(rep)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

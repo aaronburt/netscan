@@ -39,8 +39,15 @@ func GenerateISPReport(
 
 	b.WriteString("2. MONITORING COVERAGE & UPTIME\n")
 	b.WriteString("--------------------------------------------------------------------------------\n")
-	b.WriteString(fmt.Sprintf("Coverage Ratio:     %.1f%% of selected period\n", stats.CoveragePct))
-	b.WriteString(fmt.Sprintf("Total Loss Ratio:   %.2f%% across all targets\n", stats.TotalLossPct))
+	switch {
+	case !stats.CoverageHave:
+		b.WriteString("Coverage Ratio:     not recorded for this period\n")
+	case stats.CoverageFrom > meta.FromMS+3_600_000:
+		b.WriteString(fmt.Sprintf("Coverage Ratio:     %.1f%% since %s, when coverage recording began\n", stats.CoveragePct, time.UnixMilli(stats.CoverageFrom).Local().Format("2006-01-02 15:04")))
+	default:
+		b.WriteString(fmt.Sprintf("Coverage Ratio:     %.1f%% of selected period\n", stats.CoveragePct))
+	}
+	b.WriteString(fmt.Sprintf("Total Loss Ratio:   %.2f%% per probe-minute, ISP first hop excluded\n", stats.TotalLossPct))
 	b.WriteString(fmt.Sprintf("Total Outages (7d): %d verified incidents\n", stats.Outages7D))
 	b.WriteString(fmt.Sprintf("Total Blips (7d):   %d brief probe failures (not outages)\n\n", stats.Blips7D))
 

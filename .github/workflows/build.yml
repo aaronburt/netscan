@@ -95,6 +95,26 @@ jobs:
         run: |
           for p in standard aggressive lax; do bash scripts/smoke.sh "$PWD/netscan" "$p"; done
 
+  soak:
+    name: Soak (simulated week)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run the soak test
+        env:
+          NETSCAN_SOAK: "1"
+        run: go test ./internal/soak -count=1 -v -timeout 10m
+
   container:
     name: Container image
     runs-on: ubuntu-latest
