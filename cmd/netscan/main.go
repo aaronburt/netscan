@@ -254,6 +254,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	coverage, err := store.NewCoverageTracker(db, storeWriter, time.Minute)
+	if err != nil {
+		logger.Error("failed to start coverage log", "error", err)
+		os.Exit(1)
+	}
+
 	known, err := storeReader.KnownTargets()
 	if err != nil {
 		logger.Warn("could not read known targets", "error", err)
@@ -350,6 +356,7 @@ func main() {
 				h.PublishEvent(*evt)
 			}
 			profileHistory.Close(time.Now().UTC())
+			coverage.Close(time.Now().UTC())
 			rootCancel()
 			if !supervisor.Stop(5 * time.Second) {
 				logger.Warn("components did not stop in time")
@@ -439,6 +446,10 @@ func main() {
 				h.PublishSnapshot(snap)
 			}
 		}
+	})
+
+	supervisor.Run("coverage", func(ctx context.Context) error {
+		return coverage.Run(ctx, sched.IsPaused)
 	})
 
 	supervisor.Run("outage-notifier", func(ctx context.Context) error {

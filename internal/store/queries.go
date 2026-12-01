@@ -557,6 +557,8 @@ type StatsSummary struct {
 	Blips24H     int     `json:"blips_24h"`
 	Blips7D      int     `json:"blips_7d"`
 	CoveragePct  float64 `json:"coverage_pct"`
+	CoverageHave bool    `json:"coverage_have"`
+	CoverageFrom int64   `json:"coverage_from_ms"`
 	TotalLossPct float64 `json:"total_loss_pct"`
 }
 
@@ -578,20 +580,31 @@ func (r *StoreReader) QueryStats(now time.Time) (StatsSummary, error) {
 	FROM events WHERE start_ms >= ?;`, weekAgo)
 	_ = row7d.Scan(&stats.Outages7D, &stats.Blips7D)
 
-	rowRollup := r.db.QueryRow(`SELECT
-		COALESCE(SUM(sent), 0),
-		COALESCE(SUM(ok), 0)
-	FROM rollups_1m WHERE bucket_ms >= ?;`, weekAgo)
+	stats.TotalLossPct, _ = r.MinuteLossPct(weekAgo, now.UnixMilli())
 
-	var totalSent, totalOK int64
-	if err := rowRollup.Scan(&totalSent, &totalOK); err == nil && totalSent > 0 {
-		failed := totalSent - totalOK
-		stats.TotalLossPct = (float64(failed) / float64(totalSent)) * 100.0
+	if cov, err := r.QueryCoverage(weekAgo, now.UnixMilli()); err == nil && cov.Have {
+		stats.CoverageHave = true
+		stats.CoveragePct = cov.Pct()
+		stats.CoverageFrom = cov.FromMS
 	}
 
-	stats.CoveragePct = 99.8
-
 	return stats, nil
+}
+
+func (r *StoreReader) MinuteLossPct(fromMS, toMS int64) (float64, error) {
+	var sum float64
+	var n int64
+	err := r.db.QueryRow(`SELECT
+		COALESCE(SUM(CAST(r.sent - r.ok AS REAL) / r.sent), 0),
+		COUNT(*)
+	FROM rollups_1m r
+	LEFT JOIN targets t ON t.id = r.target_id
+	WHERE r.bucket_ms >= ? AND r.bucket_ms <= ? AND r.sent > 0
+		AND COALESCE(t.layer, '') != 'isp_hop';`, fromMS, toMS).Scan(&sum, &n)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	return sum / float64(n) * 100, nil
 }
 
 // MaxEventID returns the highest event id stored, or 0 when there are none.

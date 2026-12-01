@@ -96,6 +96,7 @@ const (
 	FlagPostResume = 1 << 3
 	FlagVPN        = 1 << 4
 	FlagSkipped    = 1 << 5
+	FlagConfirm    = 1 << 6
 )
 
 type Layer string

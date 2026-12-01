@@ -130,11 +130,13 @@ func (n *NetEnv) discoverISPHop(ctx context.Context) {
 		}
 
 		res, err := platform.SendEcho(targetIP, ttl, 1000*time.Millisecond, 1)
-		if err != nil || res.ReplyIP == nil {
+		if err != nil {
 			continue
 		}
-
-		rep := res.ReplyIP
+		rep, ok := hopReply(res)
+		if !ok {
+			continue
+		}
 		if n.isPrivateOrGateway(rep) {
 			continue
 		}
@@ -151,6 +153,17 @@ func (n *NetEnv) discoverISPHop(ctx context.Context) {
 		n.lock.Unlock()
 		return
 	}
+}
+
+func hopReply(res platform.EchoResult) (net.IP, bool) {
+	if !res.TTLExpired && !res.OK {
+		return nil, false
+	}
+	ip := res.ReplyIP
+	if ip == nil || ip.IsUnspecified() || !ip.IsGlobalUnicast() {
+		return nil, false
+	}
+	return ip, true
 }
 
 func (n *NetEnv) isPrivateOrGateway(ip net.IP) bool {

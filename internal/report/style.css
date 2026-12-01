@@ -294,6 +294,9 @@ sup.dag { vertical-align: baseline; position: relative; top: -3px; }
 .card-na { border: 1px dashed var(--ink-3); border-radius: 6px; padding: 10px 12px; background: repeating-linear-gradient(135deg, transparent 0 7px, var(--surface-2) 7px 8px); }
 .card-na h3 { margin: 0 0 3px; font: 600 12.5px var(--font-display); }
 .card-na p { margin: 0; font-size: 11px; color: var(--ink-2); }
+.card-cov { border: 1px solid var(--ink-3); border-radius: 6px; padding: 10px 12px; }
+.card-cov h3 { margin: 0 0 3px; font: 600 12.5px var(--font-display); }
+.card-cov p { margin: 0; font-size: 11px; color: var(--ink-2); }
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 0; font-size: 11px; }
 .kv > div { display: contents; }
 .kv span, .kv b { padding: 4px 0; border-bottom: 1px solid var(--line-2); }

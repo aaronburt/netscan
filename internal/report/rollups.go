@@ -99,6 +99,8 @@ type targetAgg struct {
 	id                      int
 	layer, address, label   string
 	sent, reached, ok       int64
+	lossSum                 float64
+	lossMinutes             int64
 	mins                    []minuteDist
 	maxUS                   uint32
 	jitterSum, jitterWeight float64
@@ -153,6 +155,10 @@ func (a *aggregator) add(row store.RollupRow) {
 	t.sent += int64(row.Sent)
 	t.reached += int64(row.Reached)
 	t.ok += int64(row.OK)
+	if row.Sent > 0 {
+		t.lossSum += float64(row.Sent-row.OK) / float64(row.Sent)
+		t.lossMinutes++
+	}
 
 	d, ok := distOf(row)
 	if !ok {
@@ -253,6 +259,8 @@ func (a *aggregator) finish(r *Report) {
 	}
 
 	rows := make([]*targetAgg, 0, len(a.targets))
+	var lossSum float64
+	var lossMinutes int64
 	for _, t := range a.targets {
 		rows = append(rows, t)
 		// The ISP first hop often ignores probes that expire in transit, so it
@@ -260,10 +268,12 @@ func (a *aggregator) finish(r *Report) {
 		if probe.Layer(t.layer) != probe.LayerISPHop {
 			r.Sent += t.sent
 			r.Failed += t.sent - t.ok
+			lossSum += t.lossSum
+			lossMinutes += t.lossMinutes
 		}
 	}
-	if r.Sent > 0 {
-		r.LossPct = float64(r.Failed) / float64(r.Sent) * 100
+	if lossMinutes > 0 {
+		r.LossPct = lossSum / float64(lossMinutes) * 100
 	}
 
 	sort.Slice(rows, func(i, j int) bool {
