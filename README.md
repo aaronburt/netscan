@@ -50,6 +50,12 @@ go vet ./...
 go test -race ./...
 ```
 
+`internal/soak` simulates a week of probing on a fake clock: scripted outages, ICMP-only and single-check failures that must not count, a two-hour sleep, a crash and restart, a network change and compaction. It then checks that every outage was recorded once with the right timing, every minute has its rollups, and compaction kept the outage samples. It takes about 10 seconds and runs in CI as its own job. Run it locally with:
+
+```sh
+NETSCAN_SOAK=1 go test ./internal/soak -v
+```
+
 ## Installation
 
 Run the self-contained installer:

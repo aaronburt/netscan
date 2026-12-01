@@ -516,9 +516,19 @@ func (w *StoreWriter) flushMatureRollups(now time.Time) {
 	}
 	defer tx.Rollback()
 
-	query := `INSERT OR REPLACE INTO rollups_1m (
+	query := `INSERT INTO rollups_1m (
 		bucket_ms, target_id, sent, reached, ok, flagged, min_us, p50_us, p95_us, max_us, jitter_us
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(bucket_ms, target_id) DO UPDATE SET
+		sent = sent + excluded.sent,
+		reached = reached + excluded.reached,
+		ok = ok + excluded.ok,
+		flagged = flagged + excluded.flagged,
+		min_us = CASE WHEN excluded.ok = 0 THEN min_us WHEN ok = 0 THEN excluded.min_us ELSE MIN(min_us, excluded.min_us) END,
+		max_us = CASE WHEN excluded.ok = 0 THEN max_us WHEN ok = 0 THEN excluded.max_us ELSE MAX(max_us, excluded.max_us) END,
+		p50_us = CASE WHEN excluded.ok > ok THEN excluded.p50_us ELSE p50_us END,
+		p95_us = CASE WHEN excluded.ok > ok THEN excluded.p95_us ELSE p95_us END,
+		jitter_us = CASE WHEN excluded.ok > ok THEN excluded.jitter_us ELSE jitter_us END;`
 
 	stmt, err := tx.Prepare(query)
 	if err != nil {
