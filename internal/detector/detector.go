@@ -17,6 +17,7 @@ type Detector struct {
 	profile        config.Profile
 	clock          Clock
 	latencyTracker *LatencyTracker
+	ipFamilies     ipFamilyChecks
 
 	state        State
 	fastMode     bool
@@ -222,6 +223,7 @@ func (d *Detector) ProcessSystemEvent(evt netenv.SystemEvent) (*Event, *Event) {
 	switch evt.Kind {
 	case netenv.SysEventSuspend:
 		d.state = StateSuspended
+		d.ipFamilies.checked = time.Time{}
 		if d.openEvent != nil {
 			closed := d.closeOpenEvent(now, true)
 			return nil, closed.Clone()
@@ -440,7 +442,10 @@ func (d *Detector) downVotes() int {
 	return votes
 }
 
-func (d *Detector) isAnyLayerDown() bool {
+func (d *Detector) isAnyLayerDown(now time.Time) bool {
+	if d.hasWorkingAlternative(now) || d.waitingForIPFamilies(now) {
+		return false
+	}
 	if d.layerStatuses[probe.LayerGateway] == LayerStatusDown {
 		return true
 	}
@@ -472,8 +477,8 @@ func (d *Detector) isAllLayersUP() bool {
 }
 
 func (d *Detector) transitionOnProbe(now time.Time, hasLatency bool) (*Event, *Event) {
-	anyDown := d.isAnyLayerDown()
-	anySuspect := d.isAnyLayerSuspect() || hasLatency
+	anyDown := d.isAnyLayerDown(now)
+	anySuspect := (d.isAnyLayerSuspect() && !d.hasWorkingAlternative(now)) || hasLatency
 
 	switch d.state {
 	case StateHealthy:
@@ -526,8 +531,9 @@ func (d *Detector) transitionOnTick(now time.Time) (*Event, *Event) {
 		return nil, nil
 	}
 
-	allUP := d.isAllLayersUP()
-	anyDown := d.isAnyLayerDown()
+	alternative := d.hasWorkingAlternative(now)
+	allUP := d.isAllLayersUP() || alternative
+	anyDown := d.isAnyLayerDown(now)
 
 	if allUP {
 		d.consecAllUP++
@@ -546,7 +552,7 @@ func (d *Detector) transitionOnTick(now time.Time) (*Event, *Event) {
 			d.state = StateHealthy
 			d.switchFastMode(false)
 			var created *Event
-			if d.anyFailInDegraded {
+			if d.anyFailInDegraded && !alternative {
 				created = d.createBlipEvent(now)
 			}
 			d.clearFailTracking()
@@ -873,10 +879,13 @@ func (d *Detector) GetSnapshot() Snapshot {
 		}
 	}
 
+	now := d.clock.Now()
+	state := d.ipFamilyState(now)
 	return Snapshot{
-		TimestampMS:   d.clock.Now().UnixMilli(),
-		State:         d.state,
-		StateString:   d.state.String(),
+		TimestampMS:   now.UnixMilli(),
+		State:         state,
+		StateString:   state.String(),
+		IPFamilies:    d.familyStatus(now),
 		FastMode:      d.fastMode,
 		LayerStatuses: layerStatusesCopy,
 		LatestRTTUS:   rttCopy,

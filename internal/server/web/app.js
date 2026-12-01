@@ -87,6 +87,9 @@ const BADGE = {
 
 let live = [];
 let backendState = '';
+let ipFamilies = {};
+let ipFamilyEvents = null;
+let ipFamilyRequest = 0;
 let events = [];
 let failedSamples = [];
 let hover = null;
@@ -215,13 +218,29 @@ function renderStatus() {
   b.dataset.state = st;
   b.innerHTML = ICO[conf[1]] + '<span>' + conf[0] + '</span>';
 
+  ['ipv4', 'ipv6'].forEach(key => {
+    const status = paused ? 'paused' : ipFamilies[key];
+    const label = { up: 'Working', down: 'Failing', unavailable: 'Unavailable', paused: 'Paused' }[status] || 'Checking';
+    const pill = $('status-' + key);
+    const text = key.replace('ipv', 'IPv') + ' · ' + label;
+    if (pill.textContent !== text) pill.textContent = text;
+    pill.classList.toggle('good', status === 'up');
+    pill.classList.toggle('bad', status === 'down');
+  });
+
   const lastClosed = events.filter(e => e.cls !== 'lat' && e.cls !== 'blip')[0];
   const blips24 = events.filter(e => e.cls === 'blip' && e.start > Date.now() - 864e5).length;
   let txt = '';
   if (st === 'outage') {
     txt = 'Nothing is answering from the internet. NetScan is probing every <strong>' + activeFastMS() + ' ms</strong> to time the drop.';
   } else if (st === 'degraded') {
-    txt = 'One probe failed. NetScan waits for a second failure before it calls this an outage.';
+    if (ipFamilies.ipv4 === 'up' && ipFamilies.ipv6 === 'down') {
+      txt = 'The internet is reachable over IPv4. IPv6 checks are failing.';
+    } else if (ipFamilies.ipv6 === 'up' && ipFamilies.ipv4 === 'down') {
+      txt = 'The internet is reachable over IPv6. IPv4 checks are failing.';
+    } else {
+      txt = 'Some checks are failing. NetScan is checking whether the connection is down.';
+    }
   } else if (st === 'recovering') {
     txt = 'Answers are coming back. The drop is closed after <strong>3 good probes</strong> in a row.';
   } else if (st === 'suspended') {
@@ -500,17 +519,31 @@ function chip(id) {
 }
 
 function renderLog() {
+  const ip = F.mode === 'ip';
+  $('log').dataset.view = F.mode;
+  $('f-proto').closest('.fld').hidden = ip;
+  $('f-cls').closest('.fld').hidden = ip;
   const out = F.mode === 'out';
-  const rows = out ? filteredEvents() : filteredFailedProbes();
+  const rows = ip ? ipFamilyEvents || [] : out ? filteredEvents() : filteredFailedProbes();
   const shown = rows.slice(0, F.limit);
 
-  $('log-count').textContent = rows.length + (out ? ' outage events' : ' failed probes') + ' in selected range';
-  $('thead').innerHTML = out
+  $('log-count').textContent = ip && !Array.isArray(ipFamilyEvents) ? '' :
+    rows.length + (ip ? ' IP family changes' : out ? ' outage events' : ' failed probes') + ' in selected range';
+  $('thead').innerHTML = ip ? '<tr><th>Time</th><th>IP family</th><th>Change</th></tr>' : out
     ? '<tr><th>Time</th><th>Length</th><th>Cause</th><th>Router</th><th>Failed probes</th><th>Profile</th></tr>'
     : '<tr><th>Time</th><th>Probe</th><th>Target</th><th>Error</th><th>Cause</th></tr>';
 
   if (!shown.length) {
-    $('tbody').innerHTML = '<tr><td colspan="' + (out ? 6 : 5) + '" class="empty">No drops match these filters. Try a longer time range.</td></tr>';
+    const empty = ip ? 'No IP family changes in this time range.' : 'No drops match these filters. Try a longer time range.';
+    const message = !ip ? empty : ipFamilyEvents === null ? 'Loading IP family changes…' :
+      ipFamilyEvents === false ? 'Could not load IP family changes. Retrying…' : empty;
+    $('tbody').innerHTML = '<tr><td colspan="' + (ip ? 3 : out ? 6 : 5) + '" class="empty">' + message + '</td></tr>';
+  } else if (ip) {
+    $('tbody').innerHTML = shown.map(event => {
+      const down = event.kind === 'IP_FAMILY_DOWN';
+      return '<tr><td class="mono">' + fmtD(event.ts_ms) + ' ' + fmtT(event.ts_ms) + '</td><td>' + esc(event.detail) +
+        '</td><td><span class="pill ' + (down ? 'bad">' + ICO.x + 'Failed' : 'good">' + ICO.check + 'Recovered') + '</span></td></tr>';
+    }).join('');
   } else {
     $('tbody').innerHTML = shown.map(e => {
       if (out) {
@@ -528,7 +561,7 @@ function renderLog() {
   }
 
   const left = rows.length - shown.length;
-  $('tbl-note').textContent = rows.length ? 'Showing ' + shown.length + ' of ' + rows.length + '. Select a row to see the seconds around it.' : '';
+  $('tbl-note').textContent = rows.length ? 'Showing ' + shown.length + ' of ' + rows.length + (ip ? '.' : '. Select a row to see the seconds around it.') : '';
   const moreBtn = $('more');
   if (moreBtn) {
     moreBtn.hidden = left <= 0;
@@ -797,6 +830,24 @@ async function fetchEvents() {
   } catch (_) {}
 }
 
+async function fetchIPFamilyEvents() {
+  if (F.mode !== 'ip') return;
+  const request = ++ipFamilyRequest;
+  const from = Date.now() - RANGE[F.range];
+  try {
+    const res = await fetch('/api/ip-family-events?from=' + from);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (request !== ipFamilyRequest) return;
+    ipFamilyEvents = data;
+    if (F.mode === 'ip') renderLog();
+  } catch (_) {
+    if (request !== ipFamilyRequest || F.mode !== 'ip') return;
+    if (ipFamilyEvents === null) ipFamilyEvents = false;
+    renderLog();
+  }
+}
+
 async function fetchFailedSamples() {
   try {
     const res = await fetch('/api/samples?failed_only=true&limit=200');
@@ -823,6 +874,7 @@ function ingestSnapshot(snap) {
   if (snap.state_string) {
     backendState = snap.state_string.toLowerCase();
   }
+  ipFamilies = snap.ip_families || {};
   const rtts = snap.latest_rtt_us || {};
   const v = {};
 
@@ -1389,6 +1441,8 @@ function setupResetManager() {
       if (res.ok) {
         events = [];
         failedSamples = [];
+        ipFamilyEvents = [];
+        ipFamilyRequest++;
         const now = Date.now();
         live = [];
         for (let i = 0; i < 60; i++) {
@@ -1709,9 +1763,11 @@ function init() {
       });
       if (F.mode === 'fail') {
         fetchFailedSamples();
-      } else {
-        renderLog();
+      } else if (F.mode === 'ip') {
+        ipFamilyEvents = null;
+        fetchIPFamilyEvents();
       }
+      renderLog();
     });
   });
 
@@ -1719,6 +1775,10 @@ function init() {
     $(p[0]).addEventListener('change', e => {
       F[p[1]] = e.target.value;
       F.limit = 10;
+      if (p[1] === 'range' && F.mode === 'ip') {
+        ipFamilyEvents = null;
+        fetchIPFamilyEvents();
+      }
       renderLog();
     });
   });
@@ -1761,6 +1821,7 @@ function init() {
   checkUpdateStatus();
   fetchHealth();
   setInterval(fetchHealth, 30000);
+  setInterval(fetchIPFamilyEvents, 5000);
 
   setInterval(() => {
     if (!paused) {

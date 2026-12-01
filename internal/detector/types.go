@@ -146,6 +146,7 @@ type Snapshot struct {
 	TimestampMS   int64                       `json:"ts_ms"`
 	State         State                       `json:"state"`
 	StateString   string                      `json:"state_string"`
+	IPFamilies    probe.IPFamilies            `json:"ip_families"`
 	FastMode      bool                        `json:"fast_mode"`
 	LayerStatuses map[probe.Layer]LayerStatus `json:"layer_statuses"`
 	LatestRTTUS   map[int]int64               `json:"latest_rtt_us"`
