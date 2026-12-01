@@ -1,0 +1,24 @@
+NetScan
+Copyright 2026 Aaron Burt
+
+This product includes software developed by Aaron Burt (https://github.com/aaronburt/netscan).
+
+The name "NetScan" and the NetScan logo are not licensed under the Apache License. See the Trademarks section of README.md.
+
+NetScan includes the following third-party software, which is distributed under its own licence:
+
+  fyne.io/systray                    Apache-2.0
+  github.com/dustin/go-humanize      MIT
+  github.com/godbus/dbus/v5          BSD-2-Clause
+  github.com/google/uuid             BSD-3-Clause
+  github.com/mattn/go-isatty         MIT
+  github.com/miekg/dns               BSD-3-Clause
+  github.com/ncruces/go-strftime     MIT
+  github.com/remyoudompheng/bigfft   BSD-3-Clause
+  golang.org/x/net                   BSD-3-Clause
+  golang.org/x/sys                   BSD-3-Clause
+  gopkg.in/natefinch/lumberjack.v2   MIT
+  modernc.org/libc                   BSD-3-Clause
+  modernc.org/mathutil               BSD-3-Clause
+  modernc.org/memory                 BSD-3-Clause
+  modernc.org/sqlite                 BSD-3-Clause

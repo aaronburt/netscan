@@ -201,3 +201,13 @@ Major releases are never automatic. Go to **Actions → Release → Run workflow
 ### Rebuilding a release
 
 If a release run fails, run the same workflow with `rebuild_tag` set to the tag (e.g. `v0.10`) to rebuild and re-upload its assets.
+
+## License
+
+NetScan is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Aaron Burt. Third-party components and their licences are listed in [NOTICE](NOTICE); all of them are permissive (MIT, BSD or Apache 2.0).
+
+## Trademarks
+
+The Apache License covers the code, not the name. It does not grant permission to use the NetScan name or logo (section 6 of the licence).
+
+Forks and derived projects are welcome. If you distribute a modified version, give it a different name and a different logo, and do not present it as the official NetScan or imply that it is made, endorsed or supported by the NetScan project. Saying that your project is "based on NetScan" or "a fork of NetScan" is fine.
