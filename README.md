@@ -192,7 +192,21 @@ Versions are `MAJOR.MINOR` with no patch number. `0.9.8` was the last three-part
 
 Every merged PR ships its own release, and each one is a minor bump (`0.10` → `0.11`). The PR title does not set the version. It still needs a [Conventional Commit](https://www.conventionalcommits.org/) type prefix such as `fix:` or `ci:`, and `!` breaking-change markers are rejected.
 
-A `PR title` check enforces the format. On merge, the `Release` workflow tests and builds the Windows binaries, then creates the tag and GitHub Release with `netscan-windows-amd64.zip`, `netscan-installer.exe`, `netscan.exe`, `updater.exe`, `netscan-linux-amd64.tar.gz`, `netscan-linux-arm64.tar.gz` and `checksums.txt`. After the release exists, the same workflow pushes the container image to `ghcr.io/aaronburt/netscan` for amd64 and arm64, tagged with the version and `latest`.
+A `PR title` check enforces the format. On merge, the `Release` workflow tests and builds the Windows binaries, then creates the tag and GitHub Release with `netscan-windows-amd64.zip`, `netscan-installer.exe`, `netscan.exe`, `updater.exe`, `netscan-linux-amd64.tar.gz`, `netscan-linux-arm64.tar.gz`, `checksums.txt` and `checksums.txt.sig`. After the release exists, the same workflow pushes the container image to `ghcr.io/aaronburt/netscan` for amd64 and arm64, tagged with the version and `latest`.
+
+### Signed releases
+
+The `Release` workflow signs `checksums.txt` with an Ed25519 key and uploads `checksums.txt.sig` next to it. NetScan's self-update, `-update` and `updater.exe` check that signature against the public keys built into the app (`releaseKeys` in `internal/updater/signing.go`), and only then trust the SHA-256 in `checksums.txt`. A release that is unsigned, signed by an unknown key or has a changed `checksums.txt` is refused. Once a key is built in, the workflow also refuses to publish an unsigned release.
+
+Set up or replace the key:
+
+1. Run `go run ./cmd/signtool keygen`. It prints a public key and a private key.
+2. Save the private key as the repository secret `NETSCAN_SIGNING_KEY` (**Settings → Secrets and variables → Actions**), and keep an offline backup.
+3. Add the public key to `releaseKeys` and merge.
+
+To rotate, add the new public key next to the old one, ship a release, switch the secret to the new key, then remove the old public key in a later release. Installs that skip the middle release need one manual update.
+
+`go run ./cmd/signtool verify checksums.txt` checks a downloaded release by hand.
 
 ### Major release
 

@@ -102,6 +102,10 @@ func main() {
 			fmt.Printf("NetScan is already up to date (%s).\n", version)
 			os.Exit(0)
 		}
+		if res.Release.VerifyError != "" {
+			fmt.Fprintf(os.Stderr, "Refusing to install %s: %s\n", res.Release.Version, res.Release.VerifyError)
+			os.Exit(1)
+		}
 		fmt.Printf("Downloading %s (%s)...\n", res.Release.Version, res.Release.AssetName)
 		exePath, err := os.Executable()
 		if err != nil {
