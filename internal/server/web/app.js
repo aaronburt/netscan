@@ -50,6 +50,7 @@ function failedLayers(mask) {
 
 const FLAG_LATENCY = 1 << 1;
 const FLAG_SPIKE = 1 << 2;
+const LAYER_STATUS_DEGRADED = 4;
 
 // The built-in profile that sends extra traffic and never switches back by itself.
 const EXTRA_TRAFFIC_PROFILE = 'aggressive';
@@ -87,6 +88,7 @@ const BADGE = {
 
 let live = [];
 let backendState = '';
+let dnsDegraded = false;
 let ipFamilies = {};
 let ipFamilyEvents = null;
 let ipFamilyRequest = 0;
@@ -300,13 +302,14 @@ function renderTiles() {
     const fails = vals.map((v, i) => v === null ? '<line class="fail-tick" x1="' + x(i).toFixed(1) + '" x2="' + x(i).toFixed(1) + '" y1="' + (H - 8) + '" y2="' + (H - 1) + '"/>' : '').join('');
     const lastOk = last != null;
     const noData = last === undefined;
+    const degraded = s.id === 'dns' && dnsDegraded;
     const ex = x(vals.length - 1);
     const spark = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true"><path class="ln" style="stroke-width:1.6" d="' + d + '" vector-effect="non-scaling-stroke"/>' + fails + (lastOk ? '<circle class="dot" cx="' + ex.toFixed(1) + '" cy="' + y(last).toFixed(1) + '" r="3"/>' : '') + '</svg>';
 
     return '<div class="tile card c-' + s.id + '"><div class="tile-h"><span class="tile-n"><i class="sw"></i>' + s.name + '</span>' +
-      (lastOk ? '<span class="pill good">' + ICO.check + 'OK</span>' : noData ? '<span class="pill">Waiting</span>' : '<span class="pill bad">' + ICO.x + 'Timeout</span>') + '</div>' +
+      (degraded ? '<span class="pill warn" title="Some DNS lookups failed, but another lookup succeeded">' + ICO.warn + 'Degraded</span>' : lastOk ? '<span class="pill good">' + ICO.check + 'OK</span>' : noData ? '<span class="pill">Waiting</span>' : '<span class="pill bad">' + ICO.x + 'Timeout</span>') + '</div>' +
       '<div class="tile-t">' + esc(s.target) + '</div>' +
-      '<div class="tile-v">' + (lastOk ? '<b>' + last.toFixed(1) + '</b><span>ms</span>' : noData ? '<b>waiting</b>' : '<b class="bad">no answer</b>') + '</div>' + spark +
+      '<div class="tile-v">' + (lastOk ? '<b>' + last.toFixed(1) + '</b><span>ms</span>' : degraded ? '<b>working</b>' : noData ? '<b>waiting</b>' : '<b class="bad">no answer</b>') + '</div>' + spark +
       (s.slow
         ? '<div class="tile-f"><span>checked <b>' + (lastProbeMS[s.id] ? fmtAgo(Date.now() - lastProbeMS[s.id]) + ' ago' : 'n/a') + '</b></span><span>' + (parallel ? 'probes every host' : 'rotates targets') + '</span></div></div>'
         : '<div class="tile-f"><span>60 s avg <b>' + avg.toFixed(1) + ' ms</b></span><span>loss <b>' + loss.toFixed(1) + '%</b></span></div></div>');
@@ -891,6 +894,7 @@ function ingestSnapshot(snap) {
   // target of that layer answered a while ago. A slow layer that hasn't
   // been probed yet has no data, which isn't the same as a failure.
   const statuses = snap.layer_statuses || {};
+  dnsDegraded = statuses.dns === LAYER_STATUS_DEGRADED;
   SER.forEach(sr => {
     if (!sr.slow || v[sr.id] !== null) return;
     const layer = Object.keys(LAYER_SER).find(l => LAYER_SER[l] === sr.id);

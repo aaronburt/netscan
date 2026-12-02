@@ -360,6 +360,31 @@ func TestFailureWithPassingConfirmationIsNotAnOutage(t *testing.T) {
 	}
 }
 
+func TestDNSFailoverNeedsDifferentResolversAndNames(t *testing.T) {
+	clock := &MockClock{curr: time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)}
+	d, _ := setupDetector(clock)
+	d.ProcessProbe(makeProbe(20, probe.LayerWANTCP, false, clock))
+	d.ProcessProbe(makeProbe(21, probe.LayerWANTCP, false, clock))
+	check := func(resolver int, query string, ok bool, want detector.LayerStatus, wantOutage bool) {
+		t.Helper()
+		res := makeProbe(resolver, probe.LayerDNS, ok, clock)
+		res.Target.DNSQueryName = query
+		_, event, _ := d.ProcessProbe(res)
+		if got := d.GetSnapshot().LayerStatuses[probe.LayerDNS]; got != want {
+			t.Fatalf("DNS status after %d %s (ok=%t) = %s, want %s", resolver, query, ok, got, want)
+		}
+		if (event != nil && event.Kind == detector.EventKindOutage) != wantOutage {
+			t.Fatalf("outage after %d %s (ok=%t) = %+v, want outage=%t", resolver, query, ok, event, wantOutage)
+		}
+	}
+	check(31, "www.google.com", false, detector.LayerStatusSuspect, false)
+	check(31, "microsoft.com", false, detector.LayerStatusSuspect, false)
+	check(30, "microsoft.com", true, detector.LayerStatusDegraded, false)
+	check(30, "www.google.com", false, detector.LayerStatusDegraded, false)
+	check(32, "microsoft.com", false, detector.LayerStatusDegraded, false)
+	check(30, "microsoft.com", false, detector.LayerStatusDown, true)
+}
+
 // A slow HTTP probe that fails by timing out is already as old as its
 // timeout when it arrives. It still has to count, in normal and fast mode.
 func TestHTTPTimeoutStillCounts(t *testing.T) {

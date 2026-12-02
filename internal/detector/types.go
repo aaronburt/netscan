@@ -44,6 +44,7 @@ const (
 	LayerStatusUp
 	LayerStatusSuspect
 	LayerStatusDown
+	LayerStatusDegraded
 )
 
 func (ls LayerStatus) String() string {
@@ -56,6 +57,8 @@ func (ls LayerStatus) String() string {
 		return "SUSPECT"
 	case LayerStatusDown:
 		return "DOWN"
+	case LayerStatusDegraded:
+		return "DEGRADED"
 	default:
 		return "UNKNOWN"
 	}
