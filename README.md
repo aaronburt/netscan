@@ -88,6 +88,8 @@ NetScan checks four things, from closest to furthest away:
 
 A drop is counted only when **at least two of TCP, DNS and HTTP fail at the same time**. One failed check on its own is treated as a blip, and ping alone never counts, because some networks block it. If the router kept answering during a drop, the problem was on your provider's side.
 
+With the default DNS query name and multiple resolvers available, a failed `www.google.com` lookup is checked against `microsoft.com` on another resolver. Fast and parallel profiles cover both names with their existing probes. If some lookups fail and another succeeds, the DNS tile shows **Degraded**. DNS counts as down when both names fail across different resolvers and there is no fresh successful lookup.
+
 NetScan checks IPv4 and IPv6 separately every five seconds over TCP port 443. It tries Cloudflare first and Google Public DNS if that check fails. A family with no route shows **Unavailable** until NetScan has seen it working or routed on the current network. When one family stops working while the other can still reach the internet, the dashboard shows **Degraded** and records the change under **IP family changes** in the log explorer. Outage alerts are reserved for full outages.
 
 ## Everyday use

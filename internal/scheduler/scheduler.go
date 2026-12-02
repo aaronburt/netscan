@@ -30,12 +30,13 @@ type Scheduler struct {
 	version    string
 
 	// Only touched by the Run goroutine (through planTick).
-	seenApply uint64
-	ticks     int64
-	tcpIdx    int
-	dnsIdx    int
-	httpIdx   int
-	secIdx    int
+	seenApply       uint64
+	ticks           int64
+	tcpIdx          int
+	dnsIdx          int
+	dnsAlternateIdx int
+	httpIdx         int
+	secIdx          int
 
 	onGap func(gapDuration time.Duration)
 }
@@ -226,6 +227,7 @@ func (s *Scheduler) noteApply() bool {
 	}
 	s.seenApply = n
 	s.ticks, s.tcpIdx, s.dnsIdx, s.httpIdx, s.secIdx = 0, 0, 0, 0, 0
+	s.dnsAlternateIdx = 0
 	return true
 }
 
@@ -272,7 +274,7 @@ func (s *Scheduler) planTick(isFast bool, interval time.Duration) tickPlan {
 			plan.icmp = append(plan.icmp, *isp)
 		}
 		plan.icmp = append(plan.icmp, wanICMP...)
-		plan.dns = reg.GetDNS()
+		plan.dns = s.planDNS(reg, true)
 		plan.tcp = reg.GetWANTCP()
 		if tick%2 == 0 {
 			plan.http = reg.GetHTTP()
@@ -290,7 +292,7 @@ func (s *Scheduler) planTick(isFast bool, interval time.Duration) tickPlan {
 		}
 	}
 	if due(iv.DNSMS) {
-		plan.dns = pickNext(reg.GetDNS(), &s.dnsIdx)
+		plan.dns = s.planDNS(reg, false)
 	}
 	if due(iv.WANTCPMS) {
 		plan.tcp = pickNext(reg.GetWANTCP(), &s.tcpIdx)
@@ -317,7 +319,7 @@ func (s *Scheduler) planParallel(prof config.Profile, reg *probe.TargetRegistry,
 		}
 	}
 	if due(iv.DNSMS) {
-		plan.dns = reg.GetDNS()
+		plan.dns = s.planDNS(reg, true)
 	}
 	if due(iv.WANTCPMS) {
 		plan.tcp = reg.GetWANTCP()
@@ -326,6 +328,29 @@ func (s *Scheduler) planParallel(prof config.Profile, reg *probe.TargetRegistry,
 		plan.http = reg.GetHTTP()
 	}
 	return plan
+}
+
+func (s *Scheduler) planDNS(reg *probe.TargetRegistry, all bool) []probe.Target {
+	targets := reg.GetDNS()
+	primary := reg.GetDNSQueryName()
+	alternate := config.AlternateDNSQueryName(primary)
+	eligible := len(targets) > 1 && alternate != ""
+	if !all {
+		selected := pickNext(targets, &s.dnsIdx)
+		if eligible {
+			selected[0].DNSQueryName = primary
+		}
+		return selected
+	}
+	if eligible {
+		for i := range targets {
+			targets[i].DNSQueryName = primary
+		}
+		index := s.dnsAlternateIdx % len(targets)
+		targets[index].DNSQueryName = alternate
+		s.dnsAlternateIdx = index + 1
+	}
+	return targets
 }
 
 // pickNext returns the next target in turn, or nothing for an empty list.
@@ -479,7 +504,22 @@ func (s *Scheduler) run(ctx context.Context, t probe.Target, isFast, confirming 
 	case probe.LayerWANTCP:
 		res = probe.ProbeTCP(t, time.Duration(prof.TimeoutsMS.TCP)*time.Millisecond, seq)
 	case probe.LayerDNS:
-		res = probe.ProbeDNS(t, reg.GetDNSQueryName(), time.Duration(prof.TimeoutsMS.DNS)*time.Millisecond, seq)
+		primary := reg.GetDNSQueryName()
+		if confirming {
+			t.DNSQueryName = config.AlternateDNSQueryName(primary)
+		}
+		query := t.DNSQueryName
+		if query == "" {
+			query = primary
+		}
+		res = probe.ProbeDNS(t, query, time.Duration(prof.TimeoutsMS.DNS)*time.Millisecond, seq)
+		if !res.OK && t.DNSQueryName != "" {
+			detail := res.ErrText
+			if detail == "" {
+				detail = res.ErrCode.String()
+			}
+			res.ErrText = query + ": " + detail
+		}
 	case probe.LayerHTTP:
 		res = probe.ProbeHTTP(t, time.Duration(prof.TimeoutsMS.HTTP)*time.Millisecond, seq, s.version)
 	default:

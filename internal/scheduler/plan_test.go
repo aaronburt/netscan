@@ -94,6 +94,32 @@ func TestFastModeProbesEverything(t *testing.T) {
 	}
 }
 
+func TestFastAndParallelDNSPlanRotatesAlternateName(t *testing.T) {
+	for _, prof := range []config.Profile{config.Standard(), config.Aggressive()} {
+		t.Run(prof.ID, func(t *testing.T) {
+			reg := probe.NewTargetRegistry(prof)
+			s := NewScheduler(prof, reg, nil, "test", nil)
+			fast := prof.Mode == config.ModeRotating
+			for i := range prof.Targets.DNS {
+				s.ticks = int64(i) * everyN(prof.Intervals.DNSMS, 500*time.Millisecond)
+				plan := s.planTick(fast, 500*time.Millisecond).dns
+				if len(plan) != len(prof.Targets.DNS) {
+					t.Fatalf("got %d queries, want %d", len(plan), len(prof.Targets.DNS))
+				}
+				for j, target := range plan {
+					want := "www.google.com"
+					if j == i {
+						want = "microsoft.com"
+					}
+					if target.DNSQueryName != want {
+						t.Fatalf("query for %s = %q, want %q", target.Address, target.DNSQueryName, want)
+					}
+				}
+			}
+		})
+	}
+}
+
 // Periods are in ticks, so a bigger normal interval keeps them consistent.
 func TestEveryN(t *testing.T) {
 	cases := []struct {

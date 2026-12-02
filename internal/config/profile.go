@@ -3,6 +3,7 @@ package config
 import (
 	"reflect"
 	"regexp"
+	"strings"
 )
 
 // Profile modes. Rotating probes one host of each slow layer per period;
@@ -46,6 +47,15 @@ type Profile struct {
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
+const DefaultDNSQueryName = "www.google.com"
+
+func AlternateDNSQueryName(primary string) string {
+	if strings.EqualFold(strings.TrimSuffix(primary, "."), DefaultDNSQueryName) {
+		return "microsoft.com"
+	}
+	return ""
+}
+
 // IsReservedProfileID reports whether id belongs to a built-in profile.
 func IsReservedProfileID(id string) bool {
 	switch id {
@@ -73,7 +83,7 @@ func defaultTargets() TargetsConfig {
 		DNS:     []string{"1.1.1.1:53", "8.8.8.8:53", "9.9.9.9:53"},
 
 		DNSIncludeSystem: true,
-		DNSQueryName:     "www.google.com",
+		DNSQueryName:     DefaultDNSQueryName,
 		HTTP: []HTTPTargetConfig{
 			{URL: "http://connectivitycheck.gstatic.com/generate_204", Status: 204},
 			{URL: "http://www.msftconnecttest.com/connecttest.txt", Status: 200, BodyPrefix: "Microsoft Connect Test"},

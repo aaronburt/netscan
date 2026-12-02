@@ -29,6 +29,7 @@ type Detector struct {
 
 	layerStatuses map[probe.Layer]LayerStatus
 	latestResults map[int]probe.ProbeResult
+	dnsResults    map[dnsCheck]dnsResult
 	history120s   []probe.ProbeResult
 	singleHist    map[int][]probe.ProbeResult
 
@@ -102,6 +103,7 @@ func (d *Detector) Apply(profile config.Profile, profileID int64) {
 		}
 	}
 	d.latestResults = make(map[int]probe.ProbeResult)
+	clear(d.dnsResults)
 	d.singleHist = make(map[int][]probe.ProbeResult)
 	d.layerStatuses = make(map[probe.Layer]LayerStatus)
 	d.clearFailTracking()
@@ -206,6 +208,7 @@ func (d *Detector) Reset() {
 	d.openEvent = nil
 	d.lastEvent = nil
 	d.history120s = nil
+	clear(d.dnsResults)
 	d.singleHist = make(map[int][]probe.ProbeResult)
 	d.clearFailTracking()
 	d.latencyTracker.Reset()
@@ -224,6 +227,7 @@ func (d *Detector) ProcessSystemEvent(evt netenv.SystemEvent) (*Event, *Event) {
 	case netenv.SysEventSuspend:
 		d.state = StateSuspended
 		d.ipFamilies.checked = time.Time{}
+		clear(d.dnsResults)
 		if d.openEvent != nil {
 			closed := d.closeOpenEvent(now, true)
 			return nil, closed.Clone()
@@ -235,6 +239,7 @@ func (d *Detector) ProcessSystemEvent(evt netenv.SystemEvent) (*Event, *Event) {
 		d.history120s = nil
 	case netenv.SysEventNetworkChange, netenv.SysEventGatewayChange:
 		d.latencyTracker.Reset()
+		clear(d.dnsResults)
 	}
 	return nil, nil
 }
@@ -267,6 +272,9 @@ func (d *Detector) ProcessProbe(res probe.ProbeResult) (probe.ProbeResult, *Even
 	}
 
 	d.latestResults[res.TargetID] = res
+	if res.Target.Layer == probe.LayerDNS && res.Target.DNSQueryName != "" {
+		d.recordDNSResult(res)
+	}
 	d.singleHist[res.TargetID] = append(d.singleHist[res.TargetID], res)
 	if len(d.singleHist[res.TargetID]) > 3 {
 		d.singleHist[res.TargetID] = d.singleHist[res.TargetID][len(d.singleHist[res.TargetID])-3:]
@@ -402,11 +410,16 @@ func (d *Detector) evalSingleTargetLayer(targetID int, maxAge time.Duration, now
 // evalMultiTargetLayer looks at the latest result of every target in the
 // layer, however many the config defines.
 func (d *Detector) evalMultiTargetLayer(layer probe.Layer, maxAge time.Duration, now time.Time) LayerStatus {
+	if layer == probe.LayerDNS && len(d.dnsResults) != 0 {
+		if status := d.evalDNSResults(now.Add(-maxAge).UnixMilli()); status != LayerStatusUnknown {
+			return status
+		}
+	}
 	activeCount := 0
 	failCount := 0
 
 	for _, res := range d.latestResults {
-		if res.Target.Layer != layer {
+		if res.Target.Layer != layer || res.Target.DNSQueryName != "" {
 			continue
 		}
 		if now.Sub(time.UnixMilli(res.SendTimeUTC)) > maxAge {
@@ -469,7 +482,7 @@ func (d *Detector) isAllLayersUP() bool {
 		if l == probe.LayerISPHop {
 			continue
 		}
-		if st != LayerStatusUp && st != LayerStatusUnknown {
+		if st != LayerStatusUp && st != LayerStatusUnknown && st != LayerStatusDegraded {
 			return false
 		}
 	}

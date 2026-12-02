@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+
+	"github.com/aaronburt/netscan/internal/config"
 )
 
 func ProbeDNS(target Target, queryName string, timeout time.Duration, seq uint64) ProbeResult {
@@ -14,7 +16,7 @@ func ProbeDNS(target Target, queryName string, timeout time.Duration, seq uint64
 	sendMono := time.Now().UnixNano()
 
 	if queryName == "" {
-		queryName = "www.google.com"
+		queryName = config.DefaultDNSQueryName
 	}
 
 	m := new(dns.Msg)

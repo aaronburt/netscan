@@ -117,7 +117,13 @@ func (r *TargetRegistry) buildHosts(p config.Profile) {
 		r.allTargets[id] = t
 	}
 
+	seenDNS := make(map[string]bool, len(p.Targets.DNS))
 	for _, addr := range p.Targets.DNS {
+		endpoint := WithDefaultPort(addr, "53")
+		if seenDNS[endpoint] {
+			continue
+		}
+		seenDNS[endpoint] = true
 		id := r.ids.ID(LayerDNS, addr, 0)
 		if _, dup := r.allTargets[id]; dup {
 			continue

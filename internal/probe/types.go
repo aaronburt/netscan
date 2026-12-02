@@ -111,13 +111,14 @@ const (
 )
 
 type Target struct {
-	ID         int    `json:"id"`
-	Layer      Layer  `json:"layer"`
-	Address    string `json:"address"`
-	Label      string `json:"label"`
-	Expected   int    `json:"expected,omitempty"`
-	BodyPrefix string `json:"body_prefix,omitempty"`
-	TTL        byte   `json:"ttl,omitempty"`
+	ID           int    `json:"id"`
+	Layer        Layer  `json:"layer"`
+	Address      string `json:"address"`
+	Label        string `json:"label"`
+	Expected     int    `json:"expected,omitempty"`
+	BodyPrefix   string `json:"body_prefix,omitempty"`
+	TTL          byte   `json:"ttl,omitempty"`
+	DNSQueryName string `json:"-"`
 }
 
 type ProbeResult struct {
