@@ -369,6 +369,12 @@ section{
   background:var(--warn-soft);
 }
 
+.ip-families{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+
 .band-l p strong{
   color:var(--ink);
   font-weight:600;
@@ -754,6 +760,10 @@ table{
   width:100%;
   border-collapse:collapse;
   min-width:680px;
+}
+
+#log[data-view="ip"] table{
+  min-width:0;
 }
 
 th{
@@ -1382,4 +1392,5 @@ pre.log .o{color:var(--good)}
   .card-h,.filters,.tbl-f{padding-left:16px;padding-right:16px}
   .card-b,.band-l,.band-r{padding-left:16px;padding-right:16px}
   th:first-child,td:first-child{padding-left:16px}
+  #log[data-view="ip"] :is(th,td){padding-inline:8px}
 }

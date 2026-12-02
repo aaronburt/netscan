@@ -24,6 +24,9 @@ const (
 	SysEventRebaseline    SystemEventKind = "REBASELINE"
 	SysEventDropped       SystemEventKind = "DROPPED"
 	SysEventDiskPressure  SystemEventKind = "DISK_PRESSURE"
+
+	SysEventIPFamilyDown      SystemEventKind = "IP_FAMILY_DOWN"
+	SysEventIPFamilyRecovered SystemEventKind = "IP_FAMILY_RECOVERED"
 )
 
 type SystemEvent struct {
@@ -89,13 +92,16 @@ func (n *NetEnv) checkGatewayChange(ctx context.Context) {
 	}
 
 	n.lock.RLock()
-	oldGW := n.currentInfo.GatewayIP
+	old := n.currentInfo
 	n.lock.RUnlock()
 
-	if !info.GatewayIP.Equal(oldGW) {
+	if !info.GatewayIP.Equal(old.GatewayIP) {
 		n.applyNetworkInfo(info)
-		n.emitSystemEvent(SysEventGatewayChange, fmt.Sprintf("gateway changed from %v to %v", oldGW, info.GatewayIP))
+		n.emitSystemEvent(SysEventGatewayChange, fmt.Sprintf("gateway changed from %v to %v", old.GatewayIP, info.GatewayIP))
 		n.discoverISPHop(ctx)
+	} else if info.InterfaceIndex != old.InterfaceIndex || (info.GatewayMAC != "" && old.GatewayMAC != "" && info.GatewayMAC != old.GatewayMAC) {
+		n.applyNetworkInfo(info)
+		n.emitSystemEvent(SysEventNetworkChange, "gateway interface or hardware address changed")
 	}
 }
 

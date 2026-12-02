@@ -63,6 +63,10 @@
         <div class="band-l" aria-live="polite">
           <div class="badge" id="badge" data-state="healthy"></div>
           <p id="status-text"></p>
+          <div class="ip-families" role="group" aria-label="IP family checks">
+            <span id="status-ipv4" class="pill">IPv4 · Checking</span>
+            <span id="status-ipv6" class="pill">IPv6 · Checking</span>
+          </div>
           <p id="health-text" class="health-warn" role="status" hidden></p>
           <p id="maintenance-status" class="health-warn" role="status" hidden></p>
         </div>
@@ -124,6 +128,7 @@
           <div class="seg" role="group" aria-labelledby="l-mode">
             <button type="button" data-mode="out" aria-pressed="true">Outage events</button>
             <button type="button" data-mode="fail" aria-pressed="false">Failed probes</button>
+            <button type="button" data-mode="ip" aria-pressed="false">IP family changes</button>
           </div>
         </div>
         <div class="fld">

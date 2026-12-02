@@ -293,9 +293,16 @@ func main() {
 	notifier.SetMaintenanceCheck(storeReader.OutageMuted)
 
 	var sched *scheduler.Scheduler
+	checkIPFamilies := make(chan struct{}, 1)
 	det := detector.NewDetector(cfg, profile, nil, func(fast bool) {
 		if sched != nil {
 			sched.SetFastMode(fast)
+		}
+		if fast {
+			select {
+			case checkIPFamilies <- struct{}{}:
+			default:
+			}
 		}
 	})
 	det.SetProfileID(profileHistory.Switch(profile, startedAt))
@@ -412,6 +419,33 @@ func main() {
 
 	supervisor.Run("scheduler", func(ctx context.Context) error {
 		return sched.Run(ctx)
+	})
+
+	supervisor.Run("ip_families", func(ctx context.Context) error {
+		ticker := time.NewTicker(probe.IPFamilyInterval)
+		defer ticker.Stop()
+		for {
+			if !sched.IsPaused() && ctx.Err() == nil {
+				checked := time.Now()
+				info := netEnv.GetNetworkInfo()
+				var network string
+				if info.GatewayIP != nil && !info.GatewayIP.IsUnspecified() {
+					network = fmt.Sprintf("%d/%s/%s", info.InterfaceIndex, info.GatewayIP, info.GatewayMAC)
+				}
+				status := probe.CheckIPFamilies(ctx)
+				if !sched.IsPaused() && ctx.Err() == nil {
+					for _, evt := range det.ObserveIPFamilies(network, checked, status) {
+						storeWriter.QueueSystemEvent(evt)
+					}
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+			case <-checkIPFamilies:
+			}
+		}
 	})
 
 	supervisor.Run("probe_processor", func(ctx context.Context) error {

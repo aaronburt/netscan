@@ -269,6 +269,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/stream", s.handleStream)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.HandleFunc("/api/events/", s.handleEventDetail)
+	mux.HandleFunc("GET /api/ip-family-events", s.handleIPFamilyEvents)
 	mux.HandleFunc("/api/samples", s.handleSamples)
 	mux.HandleFunc("/api/rollups", s.handleRollups)
 	mux.HandleFunc("/api/pause", s.handlePause)
@@ -534,6 +535,24 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(events)
+}
+
+func (s *Server) handleIPFamilyEvents(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+	events, err := s.storeReader.QuerySystemEvents(max(from, now.Add(-7*24*time.Hour).UnixMilli()), now.UnixMilli())
+	if err != nil {
+		http.Error(w, "Could not load IP family history", http.StatusInternalServerError)
+		return
+	}
+	familyEvents := []netenv.SystemEvent{}
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == netenv.SysEventIPFamilyDown || events[i].Kind == netenv.SysEventIPFamilyRecovered {
+			familyEvents = append(familyEvents, events[i])
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, familyEvents)
 }
 
 func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request) {
