@@ -656,6 +656,18 @@ func (w *StoreWriter) writeSysEventTx(tx *sql.Tx, se netenv.SystemEvent) error {
 }
 
 func (w *StoreWriter) writeTargetTx(tx *sql.Tx, t probe.Target) error {
+	if (t.ID == probe.GatewayTargetID && t.Layer == probe.LayerGateway) ||
+		(t.ID == probe.ISPHopTargetID && t.Layer == probe.LayerISPHop) {
+		result, err := tx.Exec(`UPDATE targets SET address = ?, label = ? WHERE id = ? AND layer = ?`,
+			t.Address, t.Label, t.ID, t.Layer)
+		if err != nil {
+			return err
+		}
+		updated, err := result.RowsAffected()
+		if err != nil || updated != 0 {
+			return err
+		}
+	}
 	query := `INSERT INTO targets (id, layer, address, label, first_seen_ms)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(layer, address) DO UPDATE SET

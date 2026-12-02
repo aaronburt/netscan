@@ -365,3 +365,45 @@ func TestKnownTargetsKeepHistoryAcrossHostChanges(t *testing.T) {
 		t.Fatalf("id 10 = %q, %v; want 10.1.1.1", addr, err)
 	}
 }
+
+func TestFixedTargetsCanChangeAddress(t *testing.T) {
+	db, err := store.OpenDB(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.InitSchema(db); err != nil {
+		t.Fatal(err)
+	}
+
+	targets := []probe.Target{
+		{ID: probe.GatewayTargetID, Layer: probe.LayerGateway, Address: "192.0.2.2", Label: "Gateway (192.0.2.2)"},
+		{ID: probe.ISPHopTargetID, Layer: probe.LayerISPHop, Address: "198.51.100.2", Label: "ISP Hop (198.51.100.2)"},
+	}
+	for _, target := range targets {
+		if _, err := db.Exec(`INSERT INTO targets (id, layer, address, label, first_seen_ms) VALUES (?, ?, ?, 'old', 100)`, target.ID, target.Layer, "192.0.2.1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writer := store.NewStoreWriter(db, config.DefaultConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = writer.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for _, target := range targets {
+		writer.QueueTarget(target)
+	}
+	writer.FlushSync()
+	if stats := writer.Stats(); stats.WriteErrors != 0 {
+		t.Fatalf("target write failed: %s", stats.LastError)
+	}
+	for _, target := range targets {
+		var address, label string
+		var firstSeen int64
+		err := db.QueryRow(`SELECT address, label, first_seen_ms FROM targets WHERE id = ?`, target.ID).Scan(&address, &label, &firstSeen)
+		if err != nil || address != target.Address || label != target.Label || firstSeen != 100 {
+			t.Fatalf("target %d = (%q, %q, %d), error %v", target.ID, address, label, firstSeen, err)
+		}
+	}
+}
